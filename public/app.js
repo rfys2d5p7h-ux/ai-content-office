@@ -3,24 +3,12 @@ const proto = location.protocol === 'https:' ? 'wss' : 'ws';
 const ws = new WebSocket(`${proto}://${location.host}`);
 
 function escAttr(v) {
-  return String(v ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;');
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-ws.onopen = () => {
-  const el = document.getElementById('connStatus');
-  if (el) el.textContent = 'онлайн';
-};
-ws.onclose = () => {
-  const el = document.getElementById('connStatus');
-  if (el) el.textContent = 'переподключение...';
-};
-ws.onmessage = (e) => {
-  const msg = JSON.parse(e.data);
-  if (msg.type === 'state') { state = msg.data; render(); }
-};
+ws.onopen = () => { const el = document.getElementById('connStatus'); if (el) el.textContent = 'онлайн'; };
+ws.onclose = () => { const el = document.getElementById('connStatus'); if (el) el.textContent = 'переподключение...'; };
+ws.onmessage = (e) => { const msg = JSON.parse(e.data); if (msg.type === 'state') { state = msg.data; render(); } };
 
 function openModal(html) {
   document.getElementById('modalBox').innerHTML = html;
@@ -40,23 +28,23 @@ function render() {
   }).join('');
 
   const sessions = state.sessions || [];
-  const approvals = sessions.filter((s) => s.status === 'pending_approval');
+  const approvals = sessions.filter((s) => s.status === 'pending_approval' || s.status === 'published');
   document.getElementById('sessionsCount').textContent = sessions.length;
   document.getElementById('approvalsCount').textContent = approvals.length;
 
   document.getElementById('sessionsList').innerHTML = sessions.map((s) => `
     <div class="item" onclick="openSession('${s.id}')">
-      <span>${s.mode === 'slideshow' ? '🎞' : '🎬'} ${s.headline || s.title}</span>
+      <span>${s.mode === 'slideshow' ? '🎞' : '🎬'} ${escAttr(s.headline || s.title)}</span>
       <small>${s.status}</small>
     </div>
   `).join('') || '<small>Пусто</small>';
 
   document.getElementById('approvalsList').innerHTML = approvals.map((s) => `
     <div class="item" onclick="openSession('${s.id}')">
-      <span>✅ ${s.headline || s.title}</span>
-      <small>открыть</small>
+      <span>${s.status === 'published' ? '✔' : '✅'} ${escAttr(s.headline || s.title)}</span>
+      <small>${s.status === 'published' ? 'утверждено' : 'ждёт'}</small>
     </div>
-  `).join('') || '<small>Нет ожидающих</small>';
+  `).join('') || '<small>Нет работ</small>';
 }
 
 function openDept(deptId) {
@@ -64,101 +52,93 @@ function openDept(deptId) {
   const workers = state.workers.filter((w) => w.departmentId === deptId);
   const rep = state.departmentReports?.[deptId];
   const contentActions = deptId === 'content' ? ContentActions.renderButtons({ openModal }) : '';
-
   const analystBlock = deptId === 'content' && rep?.posts ? `
     <details class="card">
-      <summary><b>Аналитик отдела (подробно по постам)</b> — ${rep.summary || ''}</summary>
-      ${rep.posts.map((p) => `<div>• ${p.title}: ${p.views} просм., ${p.likes} лайков (${p.status})</div>`).join('')}
+      <summary><b>Аналитик отдела</b> — ${escAttr(rep.summary || '')}</summary>
+      ${rep.posts.map((p) => `<div>• ${escAttr(p.title)}: ${p.views} просм., ${p.likes} лайков (${p.status})</div>`).join('')}
     </details>
   ` : '';
 
   openModal(`
-    <h3>${dept.name}</h3>
+    <div class="head"><h3>${dept.name}</h3><button class="ghost" onclick="closeModal()">✕</button></div>
     ${contentActions}
-    <div class="actions">
-      <button class="ghost" onclick="openReport('${deptId}')">Последний отчёт</button>
-    </div>
     ${analystBlock}
-    ${workers.map((w) => `
-      <div class="card">
-        <b>${w.name}</b> — <small>${w.status}</small>
-        <div>${w.lastLog || ''}</div>
-      </div>
-    `).join('')}
-    <button class="ghost" onclick="closeModal()">Закрыть</button>
+    ${workers.map((w) => `<div class="card"><b>${w.name}</b> — <small>${w.status}</small><div>${escAttr(w.lastLog || '')}</div></div>`).join('')}
   `);
 }
 
-function openReport(deptId) {
-  const rep = state.departmentReports?.[deptId];
-  openModal(`
-    <h3>Последний отчёт</h3>
-    <pre class="card">${JSON.stringify(rep || { info: 'Отчётов пока нет' }, null, 2)}</pre>
-    <button class="ghost" onclick="openDept('${deptId}')">Назад</button>
-  `);
+function cycleHeadline(sessionId) {
+  const s = state.sessions.find((x) => x.id === sessionId);
+  if (!s) return;
+  const opts = s.headlineOptions?.length ? s.headlineOptions : [s.headline, `${s.headline} — обзор`, `${s.headline} за 5 сек`];
+  const input = document.getElementById('decHeadline');
+  const idx = opts.indexOf((input?.value || '').trim());
+  const next = opts[(idx + 1) % opts.length];
+  s.headline = next;
+  if (input) input.value = next;
 }
 
 function toggleTag(sessionId, tag) {
   const s = state.sessions.find((x) => x.id === sessionId);
   if (!s) return;
   const input = document.getElementById('decKeywords');
-  const current = (input ? input.value : s.keywords || '')
-    .split(',')
-    .map((x) => x.trim())
-    .filter(Boolean);
-  const idx = current.indexOf(tag);
-  if (idx >= 0) current.splice(idx, 1);
-  else current.push(tag);
-  s.keywords = current.join(', ');
+  const arr = (input?.value || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const i = arr.indexOf(tag);
+  if (i >= 0) arr.splice(i, 1); else arr.push(tag);
+  s.keywords = arr.join(', ');
   if (input) input.value = s.keywords;
 }
 
 function cycleSlideText(sessionId, idx) {
   const s = state.sessions.find((x) => x.id === sessionId);
   if (!s) return;
-  const opts = s.slideOptions?.[idx] || [
-    s.headline || 'Слайд',
-    `Детали: ${s.keywords || s.headline || ''}`,
-    'Сохраняй и делись'
-  ];
+  const opts = s.slideOptions?.[idx] || [s.headline, `Детали: ${s.keywords || ''}`, 'Сохраняй и делись'];
   const input = document.getElementById(`sl-${idx}`);
-  const cur = input ? input.value.trim() : (s.slideTexts?.[idx] || '');
-  const curIdx = opts.indexOf(cur);
-  const next = opts[(curIdx + 1) % opts.length];
-  s.slideTexts = s.slideTexts || [];
-  s.slideTexts[idx] = next;
+  const next = opts[(opts.indexOf((input?.value || '').trim()) + 1) % opts.length];
   if (input) input.value = next;
+}
+
+async function testVoiceover() {
+  const text = document.getElementById('decVoiceText')?.value || document.getElementById('decHeadline')?.value || '';
+  const r = await fetch('/api/tts', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text })
+  });
+  const data = await r.json();
+  const box = document.getElementById('voicePlayerBox');
+  if (box && data.url) box.innerHTML = `<audio controls autoplay src="${escAttr(data.url)}"></audio>`;
 }
 
 function openSession(id) {
   const s = state.sessions.find((x) => x.id === id);
   if (!s) return;
 
-  const suggestedTags = s.suggestedTags || [];
-  const tagsChips = suggestedTags.length
-    ? `<div class="actions">${suggestedTags.map((t) =>
-        `<button type="button" class="ghost" onclick="toggleTag('${s.id}', '${escAttr(t)}')">+ ${escAttr(t)}</button>`
-      ).join('')}</div>`
-    : '';
-
   const isSlideshow = s.mode === 'slideshow';
   const sh = s.slideshow || {};
   const slides = sh.slides || s.photos || [];
+  const curTrans = s.transition || sh.transition || 'fade';
+  const tags = s.suggestedTags || [];
 
   const slidesBlock = isSlideshow ? `
+    <label><small>Переход между слайдами</small>
+      <select id="decTransition" class="field">
+        <option value="fade" ${curTrans === 'fade' ? 'selected' : ''}>Плавное затемнение (fade)</option>
+        <option value="slideleft" ${curTrans === 'slideleft' ? 'selected' : ''}>Сдвиг влево (slideleft)</option>
+        <option value="wipeleft" ${curTrans === 'wipeleft' ? 'selected' : ''}>Шторка влево (wipeleft)</option>
+        <option value="circleopen" ${curTrans === 'circleopen' ? 'selected' : ''}>Круг (circleopen)</option>
+      </select>
+    </label>
     <div class="slides">
-      ${slides.map((sl, i) => {
-        const txt = s.slideTexts?.[i] ?? sl.text ?? '';
-        return `
-          <div class="card">
-            <img src="${escAttr(sl.url)}" />
-            <input class="field" id="sl-${i}" value="${escAttr(txt)}" />
-            <button type="button" class="ghost" onclick="cycleSlideText('${s.id}', ${i})">Другой текст</button>
-          </div>
-        `;
-      }).join('')}
+      ${slides.map((sl, i) => `
+        <div class="card">
+          <img src="${escAttr(sl.url)}" />
+          <input class="field" id="sl-${i}" value="${escAttr(s.slideTexts?.[i] ?? sl.text ?? '')}" />
+          <button type="button" class="ghost" onclick="cycleSlideText('${s.id}', ${i})">Другой текст</button>
+        </div>
+      `).join('')}
     </div>
-    ${sh.musicUrl ? `<div><small>Музыка (отдельно):</small><audio controls src="${escAttr(sh.musicUrl)}"></audio></div>` : ''}
+    ${(sh.musicUrl || s.musicUrl) ? `<div><small>Музыка (отдельно):</small><audio controls src="${escAttr(sh.musicUrl || s.musicUrl)}"></audio></div>` : ''}
     ${sh.mp4Url ? `<div class="grid-2"><video controls src="${escAttr(sh.mp4Url)}"></video><img src="${escAttr(sh.gifUrl)}" style="width:100%;border-radius:8px" /></div>` : ''}
   ` : `
     <div class="grid-2">
@@ -168,33 +148,26 @@ function openSession(id) {
   `;
 
   openModal(`
-    <h3>Утверждение: ${escAttr(s.headline || s.title)}</h3>
-    <label><small>Заголовок</small><input id="decHeadline" class="field" value="${escAttr(s.headline || s.title || '')}" /></label>
-    <label><small>Текст поста</small><input id="decCap" class="field" value="${escAttr(s.caption || '')}" /></label>
-    <label><small>Теги / ключевые слова</small><input id="decKeywords" class="field" value="${escAttr(s.keywords || '')}" /></label>
-    ${tagsChips}
-    ${slidesBlock}
-    <div class="grid-2">
-      <input id="mViews" class="field" type="number" value="${Number(s.metrics?.views) || 0}" placeholder="Просмотры" />
-      <input id="mLikes" class="field" type="number" value="${Number(s.metrics?.likes) || 0}" placeholder="Лайки" />
-    </div>
+    <div class="head"><h3>${escAttr(s.headline || s.title)} <small>(${s.status})</small></h3><button class="ghost" onclick="closeModal()">✕</button></div>
     <div class="actions">
-      <button class="ghost" onclick="saveMetrics('${s.id}')">Сохранить метрики</button>
+      <input id="decHeadline" class="field" style="flex:1" value="${escAttr(s.headline || s.title || '')}" />
+      <button type="button" class="ghost" onclick="cycleHeadline('${s.id}')">Заменить заголовок</button>
+    </div>
+    <input id="decCap" class="field" value="${escAttr(s.caption || '')}" placeholder="Текст поста" />
+    <input id="decKeywords" class="field" value="${escAttr(s.keywords || '')}" placeholder="Ключевые слова" />
+    <div class="actions">${tags.map((t) => `<button type="button" class="ghost" onclick="toggleTag('${s.id}','${escAttr(t)}')">+ ${escAttr(t)}</button>`).join('')}</div>
+    <div class="actions">
+      <input id="decVoiceText" class="field" style="flex:1" value="${escAttr(s.voiceoverText || s.headline || '')}" placeholder="Текст для озвучки" />
+      <button type="button" class="ghost" onclick="testVoiceover()">Прослушать озвучку</button>
+    </div>
+    <div id="voicePlayerBox"></div>
+    ${slidesBlock}
+    <div class="actions">
       <button class="ok" onclick="decide('${s.id}','approve',${isSlideshow ? slides.length : 0})">Утвердить всё</button>
       <button class="warn" onclick="decide('${s.id}','rework',0)">На доработку</button>
+      <button class="ghost" onclick="closeModal()">Закрыть без утверждения</button>
     </div>
   `);
-}
-
-async function saveMetrics(id) {
-  await fetch(`/api/sessions/${id}/metrics`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      views: Number(document.getElementById('mViews').value) || 0,
-      likes: Number(document.getElementById('mLikes').value) || 0
-    })
-  });
 }
 
 async function decide(id, decision, slidesCount) {
@@ -206,9 +179,11 @@ async function decide(id, decision, slidesCount) {
     body: JSON.stringify({
       decision,
       headline: document.getElementById('decHeadline')?.value || '',
+      headlineOptions: s?.headlineOptions || [],
       caption: document.getElementById('decCap')?.value || '',
       keywords: document.getElementById('decKeywords')?.value || '',
       suggestedTags: s?.suggestedTags || [],
+      transition: document.getElementById('decTransition')?.value || s?.transition || 'fade',
       slideTexts: slidesCount ? slideTexts : undefined
     })
   });
