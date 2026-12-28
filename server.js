@@ -30,6 +30,113 @@ const upload = multer({
   })
 });
 
+const VIDEO_WORKER_SCRIPT = [
+  'async function run(ctx) {',
+  '  const { fileName, videoUrl, subtitles, voiceover, headline, caption, voiceoverText } = ctx.task.payload;',
+  '  const inputPath = ctx.tools.path.join(ctx.tools.uploadsDir, fileName);',
+  '  const stamp = Date.now();',
+  '  const base = fileName.replace(/\\.[^.]+$/, "");',
+  '  const shortsFile = base + "-shorts-" + stamp + ".mp4";',
+  '  const reelsFile = base + "-reels-" + stamp + ".mp4";',
+  '  const shortsPath = ctx.tools.path.join(ctx.tools.outputsDir, shortsFile);',
+  '  const reelsPath = ctx.tools.path.join(ctx.tools.outputsDir, reelsFile);',
+  '',
+  '  ctx.log("Рендерю Shorts (9:16) и Reels/ленту (4:5)...");',
+  '  ctx.progress(20);',
+  '',
+  '  const fontFile = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";',
+  '  const hasFont = ctx.tools.fs.existsSync(fontFile);',
+  '',
+  '  function wrapLines(text, maxChars, maxLines) {',
+  '    const clean = String(text || "").replace(/\\s+/g, " ").trim();',
+  '    if (!clean) return "";',
+  '    const words = clean.split(" ");',
+  '    const lines = [];',
+  '    let cur = "";',
+  '    for (const w of words) {',
+  '      const next = cur ? cur + " " + w : w;',
+  '      if (next.length <= maxChars) cur = next;',
+  '      else {',
+  '        if (cur) lines.push(cur);',
+  '        cur = w;',
+  '      }',
+  '    }',
+  '    if (cur) lines.push(cur);',
+  '    return lines.slice(0, maxLines || 4).join("\\n");',
+  '  }',
+  '',
+  '  function writeTxt(tag, text) {',
+  '    const p = ctx.tools.path.join(ctx.tools.outputsDir, base + "-" + stamp + "-" + tag + ".txt");',
+  '    ctx.tools.fs.writeFileSync(p, text, "utf8");',
+  '    return p;',
+  '  }',
+  '',
+  '  function escPath(p) {',
+  '    return String(p).replace(/\\\\/g, "/").replace(/:/g, "\\\\:").replace(/\'/g, "\\\\\'");',
+  '  }',
+  '',
+  '  function buildFilter(opts) {',
+  '    const { w, h, topText, bottomText, bottomColor, topY, bottomY } = opts;',
+  '    const padFilter = "scale=" + w + ":" + h + ":force_original_aspect_ratio=decrease,pad=" + w + ":" + h + ":(ow-iw)/2:(oh-ih)/2:black,setsar=1";',
+  '    if (!subtitles || !hasFont) return padFilter;',
+  '    const parts = [padFilter];',
+  '    const fontEsc = escPath(fontFile);',
+  '    if (topText) {',
+  '      const topFile = escPath(writeTxt("top-" + w + "x" + h, wrapLines(topText, 26, 2)));',
+  '      parts.push("drawtext=fontfile=\'" + fontEsc + "\':textfile=\'" + topFile + "\':reload=0:fontcolor=white:fontsize=32:box=1:boxcolor=black@0.75:boxborderw=12:x=(w-text_w)/2:y=" + topY);',
+  '    }',
+  '    if (bottomText) {',
+  '      const botFile = escPath(writeTxt("bot-" + w + "x" + h, wrapLines(bottomText, 28, 3)));',
+  '      parts.push("drawtext=fontfile=\'" + fontEsc + "\':textfile=\'" + botFile + "\':reload=0:fontcolor=" + bottomColor + ":fontsize=30:box=1:boxcolor=black@0.78:boxborderw=12:x=(w-text_w)/2:y=" + bottomY);',
+  '    }',
+  '    return parts.join(",");',
+  '  }',
+  '',
+  '  let shortsUrl = videoUrl;',
+  '  let reelsUrl = videoUrl;',
+  '  const errors = [];',
+  '',
+  '  try {',
+  '    const shortsVf = buildFilter({',
+  '      w: 720, h: 1280,',
+  '      topText: headline || "SHORTS",',
+  '      bottomText: voiceoverText || caption || "",',
+  '      bottomColor: "yellow",',
+  '      topY: 90,',
+  '      bottomY: "h-th-180"',
+  '    });',
+  '    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", shortsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", shortsPath]);',
+  '    shortsUrl = "/outputs/" + shortsFile;',
+  '    ctx.progress(60);',
+  '  } catch (e) {',
+  '    errors.push("Shorts: " + e.message);',
+  '  }',
+  '',
+  '  try {',
+  '    const reelsVf = buildFilter({',
+  '      w: 720, h: 900,',
+  '      topText: "REELS / ЛЕНТА",',
+  '      bottomText: caption || headline || voiceoverText || "",',
+  '      bottomColor: "white",',
+  '      topY: 40,',
+  '      bottomY: "h-th-90"',
+  '    });',
+  '    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", reelsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", reelsPath]);',
+  '    reelsUrl = "/outputs/" + reelsFile;',
+  '    ctx.progress(90);',
+  '  } catch (e) {',
+  '    errors.push("Reels: " + e.message);',
+  '  }',
+  '',
+  '  ctx.progress(100);',
+  '  if (errors.length === 2) throw new Error(errors.join(" | "));',
+  '  return {',
+  '    summary: errors.length ? ("Частично: " + errors.join(" | ")) : ("Готовы Shorts 720x1280 и Reels 720x900" + (subtitles ? " + текст" : "") + (voiceover ? " + озвучка" : "")),',
+  '    variants: { shortsUrl, reelsUrl }',
+  '  };',
+  '}'
+].join('\n');
+
 const DEFAULT_DB = {
   departments: [
     { id: 'video', name: 'Видеомонтаж', color: '#3b82f6' },
@@ -47,89 +154,8 @@ const DEFAULT_DB = {
       lastLog: 'Ждёт запуска сессии',
       stats: { completed: 0, failed: 0 },
       history: [],
-      config: { aspect: '9:16', width: 720, height: 1280 },
-      script: `async function run(ctx) {
-  const { fileName, videoUrl, subtitles, voiceover, headline, caption, voiceoverText } = ctx.task.payload;
-  const inputPath = ctx.tools.path.join(ctx.tools.uploadsDir, fileName);
-  const base = fileName.replace(/\.[^.]+$/, '');
-  const shortsFile = base + "-shorts.mp4";
-  const reelsFile = base + "-reels.mp4";
-  const shortsPath = ctx.tools.path.join(ctx.tools.outputsDir, shortsFile);
-  const reelsPath = ctx.tools.path.join(ctx.tools.outputsDir, reelsFile);
-
-  ctx.log("Собираю Shorts и Reels (subtitles=" + !!subtitles + ", voiceover=" + !!voiceover + ")...");
-  ctx.progress(25);
-
-  const fontFile = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
-  const hasFont = ctx.tools.fs.existsSync(fontFile);
-
-  function wrapLines(text, maxChars) {
-    const clean = String(text || "").replace(/\s+/g, " ").trim();
-    if (!clean) return "";
-    const words = clean.split(" ");
-    const lines = [];
-    let cur = "";
-    for (const w of words) {
-      const next = cur ? cur + " " + w : w;
-      if (next.length <= maxChars) cur = next;
-      else {
-        if (cur) lines.push(cur);
-        cur = w;
-      }
-    }
-    if (cur) lines.push(cur);
-    return lines.slice(0, 4).join("\n");
-  }
-
-  function writeOverlayFile(name, text) {
-    const p = ctx.tools.path.join(ctx.tools.outputsDir, base + "-" + name + ".txt");
-    ctx.tools.fs.writeFileSync(p, text, "utf8");
-    return p;
-  }
-
-  function escapeDrawtextPath(p) {
-    return String(p).replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
-  }
-
-  const baseScale = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1";
-
-  function buildVf(variantText) {
-    if (!subtitles || !hasFont) return baseScale;
-    const wrapped = wrapLines(variantText, 26);
-    if (!wrapped) return baseScale;
-    const txtPath = escapeDrawtextPath(writeOverlayFile(variantText === headline ? "shorts-txt" : "reels-txt", wrapped));
-    const headText = wrapLines(headline || "AI Контент-Офис", 28);
-    const headPath = escapeDrawtextPath(writeOverlayFile(variantText === headline ? "shorts-head" : "reels-head", headText));
-    const headFilter = "drawtext=fontfile='" + escapeDrawtextPath(fontFile) + "':textfile='" + headPath + "':reload=0:fontcolor=white:fontsize=34:box=1:boxcolor=black@0.7:boxborderw=12:x=(w-text_w)/2:y=95";
-    const subFilter = "drawtext=fontfile='" + escapeDrawtextPath(fontFile) + "':textfile='" + txtPath + "':reload=0:fontcolor=yellow:fontsize=36:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h-th-190";
-    return baseScale + "," + headFilter + "," + subFilter;
-  }
-
-  let shortsUrl = videoUrl;
-  let reelsUrl = videoUrl;
-
-  const shortsText = headline || caption || voiceoverText || "";
-  const reelsText = caption || voiceoverText || headline || "";
-
-  try {
-    const shortsVf = buildVf(shortsText);
-    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", shortsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", shortsPath]);
-    shortsUrl = "/outputs/" + shortsFile;
-    ctx.progress(65);
-
-    const reelsVf = buildVf(reelsText);
-    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", reelsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", reelsPath]);
-    reelsUrl = "/outputs/" + reelsFile;
-  } catch (e) {
-    ctx.log("FFmpeg фолбэк на оригинал: " + e.message);
-  }
-
-  ctx.progress(100);
-  return {
-    summary: "Готовы Shorts и Reels" + (subtitles ? " + текст на кадре" : "") + (voiceover ? " + озвучка" : ""),
-    variants: { shortsUrl, reelsUrl }
-  };
-}`
+      config: { shorts: '720x1280', reels: '720x900' },
+      script: VIDEO_WORKER_SCRIPT
     },
     {
       id: 'w-copy',
@@ -212,6 +238,7 @@ function loadDb() {
       parsed.workers.forEach(w => {
         if (w.status === 'working') w.status = 'idle';
         if (!Array.isArray(w.history)) w.history = [];
+        if (w.id === 'w-video') w.script = VIDEO_WORKER_SCRIPT;
       });
     }
     return parsed;
