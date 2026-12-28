@@ -18,7 +18,9 @@ const MUSIC_DIR = path.join(ROOT, 'assets', 'music');
 const SCRIPTS_DIR = path.join(ROOT, 'workers-scripts');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 
-[UPLOADS_DIR, OUTPUTS_DIR, DATA_DIR, MUSIC_DIR, SCRIPTS_DIR].forEach((d) => fs.mkdirSync(d, { recursive: true }));
+[UPLOADS_DIR, OUTPUTS_DIR, DATA_DIR, MUSIC_DIR, SCRIPTS_DIR].forEach((d) =>
+  fs.mkdirSync(d, { recursive: true })
+);
 
 app.use('/uploads', express.static(UPLOADS_DIR));
 app.use('/outputs', express.static(OUTPUTS_DIR));
@@ -28,12 +30,15 @@ app.use(express.static(path.join(ROOT, 'public')));
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_, __, cb) => cb(null, UPLOADS_DIR),
-    filename: (_, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
+    filename: (_, file, cb) =>
+      cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
   })
 });
 
 function pickRandomMusic() {
-  const files = fs.readdirSync(MUSIC_DIR).filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
+  const files = fs
+    .readdirSync(MUSIC_DIR)
+    .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
   if (!files.length) return null;
   return `/assets/music/${files[Math.floor(Math.random() * files.length)]}`;
 }
@@ -52,15 +57,44 @@ async function synthesizeSpeech(text, outWavPath) {
   const piperModel = process.env.PIPER_MODEL;
   if (piperModel && fs.existsSync(piperModel)) {
     return new Promise((resolve, reject) => {
-      const proc = execFile('piper', ['--model', piperModel, '--output_file', outWavPath], (err, _, stderr) => {
-        if (err) reject(new Error(stderr || err.message));
-        else resolve();
-      });
+      const proc = execFile(
+        'piper',
+        ['--model', piperModel, '--output_file', outWavPath],
+        (err, _, stderr) => {
+          if (err) reject(new Error(stderr || err.message));
+          else resolve();
+        }
+      );
       proc.stdin.write(clean);
       proc.stdin.end();
     });
   }
   await execCmd('espeak-ng', ['-v', 'ru', '-w', outWavPath, clean]);
+}
+
+async function ensureDefaultMusic() {
+  const existing = fs
+    .readdirSync(MUSIC_DIR)
+    .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
+  if (existing.length) return;
+  const presets = [
+    { name: 'track-1.wav', freq: 220 },
+    { name: 'track-2.wav', freq: 293.66 },
+    { name: 'track-3.wav', freq: 329.63 }
+  ];
+  for (const p of presets) {
+    const out = path.join(MUSIC_DIR, p.name);
+    await execCmd('ffmpeg', [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      `sine=frequency=${p.freq}:duration=8`,
+      '-af',
+      'volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st=6.5:d=1.5',
+      out
+    ]).catch(() => {});
+  }
 }
 
 const DEFAULT_DB = {
@@ -91,7 +125,9 @@ function loadDb() {
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    parsed.workers?.forEach((w) => { if (w.status === 'working') w.status = 'idle'; });
+    parsed.workers?.forEach((w) => {
+      if (w.status === 'working') w.status = 'idle';
+    });
     return parsed;
   } catch {
     return structuredClone(DEFAULT_DB);
@@ -99,13 +135,17 @@ function loadDb() {
 }
 
 let db = loadDb();
+ensureDefaultMusic().catch(() => {});
+
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
 function broadcast() {
   fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
   const msg = JSON.stringify({ type: 'state', data: db });
-  wss.clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(msg); });
+  wss.clients.forEach((c) => {
+    if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
 }
 
 const tools = {
@@ -125,10 +165,20 @@ async function runWorker(worker, payload = {}) {
   broadcast();
 
   const ctx = {
-    task: { id: payload.id || uuidv4(), title: payload.headline || payload.title || 'Задача', payload },
+    task: {
+      id: payload.id || uuidv4(),
+      title: payload.headline || payload.title || 'Задача',
+      payload
+    },
     tools,
-    log: (m) => { worker.lastLog = String(m); broadcast(); },
-    progress: (p) => { worker.progress = Math.max(0, Math.min(100, p)); broadcast(); }
+    log: (m) => {
+      worker.lastLog = String(m);
+      broadcast();
+    },
+    progress: (p) => {
+      worker.progress = Math.max(0, Math.min(100, p));
+      broadcast();
+    }
   };
 
   try {
@@ -140,7 +190,12 @@ async function runWorker(worker, payload = {}) {
     worker.status = 'idle';
     worker.progress = 100;
     worker.lastLog = result?.summary || 'Готово';
-    const report = { id: uuidv4(), at: new Date().toISOString(), workerName: worker.name, ...result };
+    const report = {
+      id: uuidv4(),
+      at: new Date().toISOString(),
+      workerName: worker.name,
+      ...result
+    };
     worker.lastReport = report;
     db.departmentReports[worker.departmentId] = report;
     broadcast();
@@ -156,19 +211,32 @@ async function runWorker(worker, payload = {}) {
 async function refreshContentAnalytics() {
   const anaWorker = db.workers.find((w) => w.id === 'w-content-ana');
   if (!anaWorker) return;
-  const posts = db.sessions.filter((s) => s.departmentId === 'content').map((s) => ({
-    id: s.id,
-    title: s.headline || s.title,
-    mode: s.mode,
-    status: s.status,
-    views: Number(s.metrics?.views) || 0,
-    likes: Number(s.metrics?.likes) || 0
-  }));
+  const posts = db.sessions
+    .filter((s) => s.departmentId === 'content')
+    .map((s) => ({
+      id: s.id,
+      title: s.headline || s.title,
+      mode: s.mode,
+      status: s.status,
+      views: Number(s.metrics?.views) || 0,
+      likes: Number(s.metrics?.likes) || 0
+    }));
   await runWorker(anaWorker, { scopeDepartmentId: 'content', posts });
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.get('/api/state', (_, res) => res.json(db));
+
+app.post('/api/tts', async (req, res) => {
+  try {
+    const file = `tts-${Date.now()}.wav`;
+    const full = path.join(OUTPUTS_DIR, file);
+    await synthesizeSpeech(req.body?.text || 'Проверка озвучки', full);
+    res.json({ url: `/outputs/${file}` });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
 
 app.post('/api/sessions/video', upload.single('video'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Нет видео' });
@@ -210,7 +278,10 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
   const files = req.files || [];
   if (!files.length) return res.status(400).json({ error: 'Нужны фото' });
 
-  const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
+  const photos = files.map((f) => ({
+    fileName: f.filename,
+    url: `/uploads/${f.filename}`
+  }));
   const session = {
     id: uuidv4(),
     departmentId: 'content',
@@ -223,6 +294,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     durationSec: Number(req.body.durationSec) || 12,
     slidesCount: photos.length,
     voiceover: req.body.voiceover === 'true',
+    transition: 'fade',
     photos,
     musicUrl: pickRandomMusic(),
     metrics: { views: 0, likes: 0 },
@@ -237,7 +309,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     const copyW = db.workers.find((w) => w.id === 'w-copy');
     const slideW = db.workers.find((w) => w.id === 'w-slide');
     if (copyW) Object.assign(session, await runWorker(copyW, session));
-    if (slideW) Object.assign(session, await runWorker(slideW, session, { stage: 'preview' }));
+    if (slideW) Object.assign(session, await runWorker(slideW, { ...session, stage: 'preview' }));
     session.status = 'pending_approval';
   } catch {
     session.status = 'rework';
@@ -262,12 +334,25 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Не найдено' });
 
-  const { decision, headline, caption, keywords, suggestedTags, slideTexts, publishAt } = req.body;
+  const {
+    decision,
+    headline,
+    headlineOptions,
+    caption,
+    keywords,
+    suggestedTags,
+    slideTexts,
+    transition,
+    publishAt
+  } = req.body;
+
   if (typeof headline === 'string') session.headline = headline;
+  if (Array.isArray(headlineOptions)) session.headlineOptions = headlineOptions;
   if (typeof caption === 'string') session.caption = caption;
   if (typeof keywords === 'string') session.keywords = keywords;
   if (Array.isArray(suggestedTags)) session.suggestedTags = suggestedTags;
   if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
+  if (typeof transition === 'string') session.transition = transition;
   if (typeof publishAt === 'string') session.publishAt = publishAt;
 
   if (decision === 'rework') {
@@ -283,16 +368,20 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   try {
     if (session.mode === 'slideshow') {
       const slideW = db.workers.find((w) => w.id === 'w-slide');
-      if (slideW) Object.assign(session, await runWorker(slideW, { ...session, stage: 'compile' }));
+      if (slideW) {
+        Object.assign(session, await runWorker(slideW, { ...session, stage: 'compile' }));
+      }
     }
     const mktW = db.workers.find((w) => w.id === 'w-mkt');
     const accW = db.workers.find((w) => w.id === 'w-acc');
     if (mktW) await runWorker(mktW, session);
     session.status = 'published';
-    if (accW) await runWorker(accW, {
-      sessionsCount: db.sessions.length,
-      publishedCount: db.sessions.filter((x) => x.status === 'published').length
-    });
+    if (accW) {
+      await runWorker(accW, {
+        sessionsCount: db.sessions.length,
+        publishedCount: db.sessions.filter((x) => x.status === 'published').length
+      });
+    }
   } catch {
     session.status = 'rework';
   }
@@ -300,14 +389,23 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   broadcast();
 });
 
-
 app.post('/api/tasks/custom', async (req, res) => {
-  const worker = db.workers.find((w) => w.id === req.body.workerId) || db.workers.find((w) => w.id === 'w-custom');
+  const worker =
+    db.workers.find((w) => w.id === req.body.workerId) ||
+    db.workers.find((w) => w.id === 'w-custom');
   if (!worker) return res.status(404).json({ error: 'Воркер не найден' });
   res.json({ ok: true });
-  await runWorker(worker, { title: req.body.title || 'Задача', note: req.body.note || '' }).catch(() => {});
+  await runWorker(worker, {
+    title: req.body.title || 'Задача',
+    note: req.body.note || ''
+  }).catch(() => {});
 });
 
-wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
+wss.on('connection', (ws) =>
+  ws.send(JSON.stringify({ type: 'state', data: db }))
+);
+
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`AI Content Office v3 ready on port ${PORT}`));
+server.listen(PORT, '0.0.0.0', () =>
+  console.log(`AI Content Office v3 ready on port ${PORT}`)
+);
