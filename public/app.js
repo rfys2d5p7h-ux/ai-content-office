@@ -2,6 +2,13 @@ let state = null;
 const proto = location.protocol === 'https:' ? 'wss' : 'ws';
 const ws = new WebSocket(`${proto}://${location.host}`);
 
+function escAttr(v) {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;');
+}
+
 ws.onopen = () => {
   const el = document.getElementById('connStatus');
   if (el) el.textContent = 'онлайн';
@@ -91,54 +98,89 @@ function openReport(deptId) {
   `);
 }
 
+function toggleTag(sessionId, tag) {
+  const s = state.sessions.find((x) => x.id === sessionId);
+  if (!s) return;
+  const input = document.getElementById('decKeywords');
+  const current = (input ? input.value : s.keywords || '')
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const idx = current.indexOf(tag);
+  if (idx >= 0) current.splice(idx, 1);
+  else current.push(tag);
+  s.keywords = current.join(', ');
+  if (input) input.value = s.keywords;
+}
+
+function cycleSlideText(sessionId, idx) {
+  const s = state.sessions.find((x) => x.id === sessionId);
+  if (!s) return;
+  const opts = s.slideOptions?.[idx] || [
+    s.headline || 'Слайд',
+    `Детали: ${s.keywords || s.headline || ''}`,
+    'Сохраняй и делись'
+  ];
+  const input = document.getElementById(`sl-${idx}`);
+  const cur = input ? input.value.trim() : (s.slideTexts?.[idx] || '');
+  const curIdx = opts.indexOf(cur);
+  const next = opts[(curIdx + 1) % opts.length];
+  s.slideTexts = s.slideTexts || [];
+  s.slideTexts[idx] = next;
+  if (input) input.value = next;
+}
+
 function openSession(id) {
   const s = state.sessions.find((x) => x.id === id);
   if (!s) return;
 
-  if (s.mode === 'slideshow') {
-    const sh = s.slideshow || {};
-    const slides = sh.slides || [];
-    openModal(`
-      <h3>${s.headline} <small>(${sh.width || s.width}x${sh.height || s.height}, ${sh.durationSec || s.durationSec}с)</small></h3>
-      <div class="slides">
-        ${slides.map((sl, i) => `
-          <div class="card">
-            <img src="${sl.url}" />
-            <input class="field" id="sl-${i}" value="${sl.text}" />
-          </div>
-        `).join('')}
-      </div>
-      ${sh.musicUrl ? `<div><small>Музыка (отдельно):</small><audio controls src="${sh.musicUrl}"></audio></div>` : ''}
-      ${sh.mp4Url ? `<div class="grid-2"><video controls src="${sh.mp4Url}"></video><img src="${sh.gifUrl}" style="width:100%;border-radius:8px" /></div>` : ''}
-      <input id="decCap" class="field" value="${s.caption || ''}" />
-      <div class="grid-2">
-        <input id="mViews" class="field" type="number" value="${s.metrics?.views || 0}" placeholder="Просмотры" />
-        <input id="mLikes" class="field" type="number" value="${s.metrics?.likes || 0}" placeholder="Лайки" />
-      </div>
-      <div class="actions">
-        <button class="ghost" onclick="saveMetrics('${s.id}')">Сохранить метрики</button>
-        <button class="ok" onclick="decide('${s.id}','approve',${slides.length})">Утвердить (MP4 + GIF)</button>
-        <button class="warn" onclick="decide('${s.id}','rework',0)">На доработку</button>
-      </div>
-    `);
-    return;
-  }
+  const suggestedTags = s.suggestedTags || [];
+  const tagsChips = suggestedTags.length
+    ? `<div class="actions">${suggestedTags.map((t) =>
+        `<button type="button" class="ghost" onclick="toggleTag('${s.id}', '${escAttr(t)}')">+ ${escAttr(t)}</button>`
+      ).join('')}</div>`
+    : '';
 
-  const v = s.variants || {};
-  openModal(`
-    <h3>${s.headline}</h3>
-    <div class="grid-2">
-      <div><small>9:16</small><video controls src="${v.shortsUrl || s.videoUrl}"></video></div>
-      <div><small>4:5</small><video controls src="${v.reelsUrl || s.videoUrl}"></video></div>
+  const isSlideshow = s.mode === 'slideshow';
+  const sh = s.slideshow || {};
+  const slides = sh.slides || s.photos || [];
+
+  const slidesBlock = isSlideshow ? `
+    <div class="slides">
+      ${slides.map((sl, i) => {
+        const txt = s.slideTexts?.[i] ?? sl.text ?? '';
+        return `
+          <div class="card">
+            <img src="${escAttr(sl.url)}" />
+            <input class="field" id="sl-${i}" value="${escAttr(txt)}" />
+            <button type="button" class="ghost" onclick="cycleSlideText('${s.id}', ${i})">Другой текст</button>
+          </div>
+        `;
+      }).join('')}
     </div>
-    <input id="decCap" class="field" value="${s.caption || ''}" />
+    ${sh.musicUrl ? `<div><small>Музыка (отдельно):</small><audio controls src="${escAttr(sh.musicUrl)}"></audio></div>` : ''}
+    ${sh.mp4Url ? `<div class="grid-2"><video controls src="${escAttr(sh.mp4Url)}"></video><img src="${escAttr(sh.gifUrl)}" style="width:100%;border-radius:8px" /></div>` : ''}
+  ` : `
     <div class="grid-2">
-      <input id="mViews" class="field" type="number" value="${s.metrics?.views || 0}" placeholder="Просмотры" />
-      <input id="mLikes" class="field" type="number" value="${s.metrics?.likes || 0}" placeholder="Лайки" />
+      <div><small>9:16</small><video controls src="${escAttr(s.variants?.shortsUrl || s.videoUrl)}"></video></div>
+      <div><small>4:5</small><video controls src="${escAttr(s.variants?.reelsUrl || s.videoUrl)}"></video></div>
+    </div>
+  `;
+
+  openModal(`
+    <h3>Утверждение: ${escAttr(s.headline || s.title)}</h3>
+    <label><small>Заголовок</small><input id="decHeadline" class="field" value="${escAttr(s.headline || s.title || '')}" /></label>
+    <label><small>Текст поста</small><input id="decCap" class="field" value="${escAttr(s.caption || '')}" /></label>
+    <label><small>Теги / ключевые слова</small><input id="decKeywords" class="field" value="${escAttr(s.keywords || '')}" /></label>
+    ${tagsChips}
+    ${slidesBlock}
+    <div class="grid-2">
+      <input id="mViews" class="field" type="number" value="${Number(s.metrics?.views) || 0}" placeholder="Просмотры" />
+      <input id="mLikes" class="field" type="number" value="${Number(s.metrics?.likes) || 0}" placeholder="Лайки" />
     </div>
     <div class="actions">
       <button class="ghost" onclick="saveMetrics('${s.id}')">Сохранить метрики</button>
-      <button class="ok" onclick="decide('${s.id}','approve',0)">Утвердить</button>
+      <button class="ok" onclick="decide('${s.id}','approve',${isSlideshow ? slides.length : 0})">Утвердить всё</button>
       <button class="warn" onclick="decide('${s.id}','rework',0)">На доработку</button>
     </div>
   `);
@@ -156,13 +198,17 @@ async function saveMetrics(id) {
 }
 
 async function decide(id, decision, slidesCount) {
+  const s = state.sessions.find((x) => x.id === id);
   const slideTexts = Array.from({ length: slidesCount }, (_, i) => document.getElementById(`sl-${i}`)?.value || '');
   await fetch(`/api/sessions/${id}/decision`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       decision,
+      headline: document.getElementById('decHeadline')?.value || '',
       caption: document.getElementById('decCap')?.value || '',
+      keywords: document.getElementById('decKeywords')?.value || '',
+      suggestedTags: s?.suggestedTags || [],
       slideTexts: slidesCount ? slideTexts : undefined
     })
   });
