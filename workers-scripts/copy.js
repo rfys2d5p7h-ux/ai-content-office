@@ -11,10 +11,7 @@ async function fetchRelatedKeywords(query) {
     if (!res.ok) return [];
     const data = await res.json();
     const list = Array.isArray(data?.[1]) ? data[1] : [];
-    return list
-      .map((item) => String(item || '').trim())
-      .filter(Boolean)
-      .slice(0, 10);
+    return list.map((item) => String(item || '').trim()).filter(Boolean).slice(0, 16);
   } catch {
     return [];
   }
@@ -25,7 +22,7 @@ module.exports = async function run(ctx) {
   const headline = String(title || 'Новый пост').trim();
   const count = Math.max(1, Number(slidesCount) || 4);
 
-  ctx.log('Подбираю похожие ключевые слова...');
+  ctx.log('Подбираю расширенный список ключевых слов и заголовков...');
   ctx.progress(35);
 
   const userTags = String(keywords || '')
@@ -34,58 +31,49 @@ module.exports = async function run(ctx) {
     .filter(Boolean);
 
   const remoteTags = await fetchRelatedKeywords(headline);
-  const fallbackTags = [
-    `${headline} обзор`,
-    `${headline} отзывы`,
-    `купить ${headline}`,
-    `${headline} лайфхаки`,
-    'короткое видео',
-    'рекомендации'
+  const templates = [
+    `${headline} обзор`, `${headline} отзывы`, `купить ${headline}`, `${headline} цена`,
+    `${headline} лайфхаки`, `${headline} сравнение`, `${headline} плюсы и минусы`,
+    `${headline} как выбрать`, `${headline} новинка`, `${headline} 2026`,
+    'короткое видео', 'рекомендации', 'тренды', 'топ покупок', 'разбор', 'советы'
   ];
 
-  const suggestedTags = [...new Set([...userTags, ...remoteTags, ...fallbackTags])].slice(0, 12);
-  const mergedKeywords = (userTags.length ? userTags : suggestedTags.slice(0, 5)).join(', ');
+  const suggestedTags = [...new Set([...userTags, ...remoteTags, ...templates])].slice(0, 24);
+  const mergedKeywords = (userTags.length ? userTags : suggestedTags.slice(0, 6)).join(', ');
 
-  ctx.log('Формирую варианты текстов и слайдов...');
-  ctx.progress(75);
+  const headlineOptions = [...new Set([
+    headline,
+    `${headline}: честный разбор за 10 секунд`,
+    `Стоит ли брать ${headline}?`,
+    `3 причины обратить внимание на ${headline}`,
+    `${headline} — что скрывают в описании`,
+    `Коротко о главном: ${headline}`
+  ])];
 
   const caption = `${headline} — ${mergedKeywords}. Сохраняй и делись!`;
   const voiceoverText = `${headline}. Главное: ${mergedKeywords}.`;
 
   const slideOptions = Array.from({ length: count }, (_, i) => {
-    const tagA = suggestedTags[i % suggestedTags.length] || headline;
-    const tagB = suggestedTags[(i + 1) % suggestedTags.length] || 'детали';
-    const tagC = suggestedTags[(i + 2) % suggestedTags.length] || 'результат';
-
-    if (i === 0) {
-      return [
-        headline,
-        `${headline} — смотри за 5 секунд`,
-        `Почему выбирают: ${tagA}`,
-        `Разбор: ${tagB}`
-      ];
-    }
-    return [
-      `${tagA}`,
-      `Фишка: ${tagB}`,
-      `Для кого: ${tagC}`,
-      `Сохрани, чтобы не потерять`
-    ];
+    const t1 = suggestedTags[i % suggestedTags.length] || headline;
+    const t2 = suggestedTags[(i + 3) % suggestedTags.length] || 'детали';
+    const t3 = suggestedTags[(i + 7) % suggestedTags.length] || 'результат';
+    return i === 0
+      ? [headline, `${headline} — смотри`, `Тест: ${t1}`, `Факт: ${t2}`]
+      : [t1, `Фишка: ${t2}`, `Для кого: ${t3}`, 'Сохрани, чтобы не потерять'];
   });
-
-  const slideTexts = slideOptions.map((opts) => opts[0]);
 
   ctx.progress(100);
   return {
     summary: mode === 'slideshow'
-      ? `Теги (${suggestedTags.length}) и тексты для ${count} слайдов готовы`
-      : `Теги (${suggestedTags.length}) и текст готовы`,
+      ? `Тегов: ${suggestedTags.length}, заголовков: ${headlineOptions.length}`
+      : `Тегов: ${suggestedTags.length}, текст готов`,
     headline,
+    headlineOptions,
     caption,
     keywords: mergedKeywords,
     suggestedTags,
     voiceoverText,
     slideOptions,
-    slideTexts
+    slideTexts: slideOptions.map((o) => o[0])
   };
 };
