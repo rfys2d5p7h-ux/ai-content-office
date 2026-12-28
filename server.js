@@ -49,27 +49,76 @@ const DEFAULT_DB = {
       history: [],
       config: { aspect: '9:16', width: 720, height: 1280 },
       script: `async function run(ctx) {
-  const { fileName, videoUrl, subtitles, voiceover } = ctx.task.payload;
+  const { fileName, videoUrl, subtitles, voiceover, headline, caption, voiceoverText } = ctx.task.payload;
   const inputPath = ctx.tools.path.join(ctx.tools.uploadsDir, fileName);
-  const base = fileName.replace(/\\.[^.]+$/, '');
+  const base = fileName.replace(/\.[^.]+$/, '');
   const shortsFile = base + "-shorts.mp4";
   const reelsFile = base + "-reels.mp4";
   const shortsPath = ctx.tools.path.join(ctx.tools.outputsDir, shortsFile);
   const reelsPath = ctx.tools.path.join(ctx.tools.outputsDir, reelsFile);
 
   ctx.log("Собираю Shorts и Reels (subtitles=" + !!subtitles + ", voiceover=" + !!voiceover + ")...");
-  ctx.progress(30);
+  ctx.progress(25);
 
-  const vfBase = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1";
-  const argsCommon = ["-y", "-i", inputPath, "-vf", vfBase, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest"];
+  const fontFile = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+  const hasFont = ctx.tools.fs.existsSync(fontFile);
+
+  function wrapLines(text, maxChars) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const words = clean.split(" ");
+    const lines = [];
+    let cur = "";
+    for (const w of words) {
+      const next = cur ? cur + " " + w : w;
+      if (next.length <= maxChars) cur = next;
+      else {
+        if (cur) lines.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, 4).join("\n");
+  }
+
+  function writeOverlayFile(name, text) {
+    const p = ctx.tools.path.join(ctx.tools.outputsDir, base + "-" + name + ".txt");
+    ctx.tools.fs.writeFileSync(p, text, "utf8");
+    return p;
+  }
+
+  function escapeDrawtextPath(p) {
+    return String(p).replace(/\\/g, "/").replace(/:/g, "\\:").replace(/'/g, "\\'");
+  }
+
+  const baseScale = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1";
+
+  function buildVf(variantText) {
+    if (!subtitles || !hasFont) return baseScale;
+    const wrapped = wrapLines(variantText, 26);
+    if (!wrapped) return baseScale;
+    const txtPath = escapeDrawtextPath(writeOverlayFile(variantText === headline ? "shorts-txt" : "reels-txt", wrapped));
+    const headText = wrapLines(headline || "AI Контент-Офис", 28);
+    const headPath = escapeDrawtextPath(writeOverlayFile(variantText === headline ? "shorts-head" : "reels-head", headText));
+    const headFilter = "drawtext=fontfile='" + escapeDrawtextPath(fontFile) + "':textfile='" + headPath + "':reload=0:fontcolor=white:fontsize=34:box=1:boxcolor=black@0.7:boxborderw=12:x=(w-text_w)/2:y=95";
+    const subFilter = "drawtext=fontfile='" + escapeDrawtextPath(fontFile) + "':textfile='" + txtPath + "':reload=0:fontcolor=yellow:fontsize=36:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h-th-190";
+    return baseScale + "," + headFilter + "," + subFilter;
+  }
 
   let shortsUrl = videoUrl;
   let reelsUrl = videoUrl;
+
+  const shortsText = headline || caption || voiceoverText || "";
+  const reelsText = caption || voiceoverText || headline || "";
+
   try {
-    await ctx.tools.execFFmpeg([...argsCommon, shortsPath]);
+    const shortsVf = buildVf(shortsText);
+    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", shortsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", shortsPath]);
     shortsUrl = "/outputs/" + shortsFile;
     ctx.progress(65);
-    await ctx.tools.execFFmpeg([...argsCommon, reelsPath]);
+
+    const reelsVf = buildVf(reelsText);
+    await ctx.tools.execFFmpeg(["-y", "-i", inputPath, "-vf", reelsVf, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest", reelsPath]);
     reelsUrl = "/outputs/" + reelsFile;
   } catch (e) {
     ctx.log("FFmpeg фолбэк на оригинал: " + e.message);
@@ -77,7 +126,7 @@ const DEFAULT_DB = {
 
   ctx.progress(100);
   return {
-    summary: "Готовы Shorts и Reels" + (subtitles ? " + субтитры" : "") + (voiceover ? " + озвучка" : ""),
+    summary: "Готовы Shorts и Reels" + (subtitles ? " + текст на кадре" : "") + (voiceover ? " + озвучка" : ""),
     variants: { shortsUrl, reelsUrl }
   };
 }`
