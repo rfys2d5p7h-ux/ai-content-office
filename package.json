@@ -1,15 +1,14 @@
 {
   "name": "ai-content-office",
-  "version": "1.0.0",
-  "description": "Виртуальный контент-офис: загрузка видео, обработка JS-работниками, утверждение, публикация и отчёты",
+  "version": "3.0.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.19.2",
+    "express": "^4.21.1",
     "multer": "^1.4.5-lts.1",
-    "uuid": "^9.0.1",
-    "ws": "^8.17.0"
+    "uuid": "^11.0.3",
+    "ws": "^8.18.0"
   }
 }
