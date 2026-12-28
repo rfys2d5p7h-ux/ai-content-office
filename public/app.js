@@ -2,6 +2,14 @@ let state = null;
 const proto = location.protocol === 'https:' ? 'wss' : 'ws';
 const ws = new WebSocket(`${proto}://${location.host}`);
 
+ws.onopen = () => {
+  const el = document.getElementById('connStatus');
+  if (el) el.textContent = 'онлайн';
+};
+ws.onclose = () => {
+  const el = document.getElementById('connStatus');
+  if (el) el.textContent = 'переподключение...';
+};
 ws.onmessage = (e) => {
   const msg = JSON.parse(e.data);
   if (msg.type === 'state') { state = msg.data; render(); }
