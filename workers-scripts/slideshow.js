@@ -7,6 +7,7 @@ module.exports = async function run(ctx) {
     caption,
     voiceoverText,
     voiceover,
+    transition = 'fade',
     width = 1080,
     height = 1350,
     durationSec = 12,
@@ -19,6 +20,9 @@ module.exports = async function run(ctx) {
   const count = Math.max(1, photos.length);
   const perSlide = Math.max(1.5, totalSec / count);
 
+  const allowedTransitions = ['fade', 'slideleft', 'wipeleft', 'circleopen'];
+  const xfadeType = allowedTransitions.includes(transition) ? transition : 'fade';
+
   const slides = photos.map((p, i) => ({
     index: i + 1,
     fileName: p.fileName,
@@ -29,8 +33,11 @@ module.exports = async function run(ctx) {
   if (stage === 'preview') {
     ctx.progress(100);
     return {
-      summary: `Превью: ${slides.length} слайдов (${w}x${h}, ${totalSec}с)`,
-      slideshow: { width: w, height: h, durationSec: totalSec, slides, musicUrl: musicUrl || null, mp4Url: null, gifUrl: null }
+      summary: `Превью: ${slides.length} слайдов (${xfadeType})`,
+      slideshow: {
+        width: w, height: h, durationSec: totalSec, transition: xfadeType,
+        slides, musicUrl: musicUrl || null, mp4Url: null, gifUrl: null
+      }
     };
   }
 
@@ -44,7 +51,7 @@ module.exports = async function run(ctx) {
   const hasFont = ctx.tools.fs.existsSync(fontFile);
   const esc = (p) => String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
-  ctx.log('Компилирую MP4 и GIF 600x600...');
+  ctx.log(`Компилирую MP4 (${xfadeType}) и GIF 600x600...`);
   ctx.progress(30);
 
   const inputs = [];
@@ -61,8 +68,7 @@ module.exports = async function run(ctx) {
     const chain = [
       `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease`,
       `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`,
-      'setsar=1',
-      'format=yuv420p',
+      'setsar=1', 'format=yuv420p',
       hasFont
         ? `drawtext=fontfile='${esc(fontFile)}':textfile='${esc(txtPath)}':fontcolor=white:fontsize=40:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h-th-110`
         : null
@@ -77,7 +83,7 @@ module.exports = async function run(ctx) {
     let offset = step;
     for (let i = 1; i < slides.length; i++) {
       const next = i === slides.length - 1 ? 'vout' : `vx${i}`;
-      filters.push(`[${vLabel}][v${i}]xfade=transition=fade:duration=${fadeDur.toFixed(2)}:offset=${offset.toFixed(2)},format=yuv420p[${next}]`);
+      filters.push(`[${vLabel}][v${i}]xfade=transition=${xfadeType}:duration=${fadeDur.toFixed(2)}:offset=${offset.toFixed(2)},format=yuv420p[${next}]`);
       vLabel = next;
       offset += step;
     }
@@ -85,17 +91,20 @@ module.exports = async function run(ctx) {
 
   let audioInput = null;
   if (voiceover) {
-    audioInput = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-voice.wav`);
-    await ctx.tools.synthesizeSpeech(voiceoverText || slides.map((s) => s.text).join('. '), audioInput);
-  } else if (musicUrl) {
+    const voicePath = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-voice.wav`);
+    try {
+      await ctx.tools.synthesizeSpeech(voiceoverText || slides.map((s) => s.text).join('. '), voicePath);
+      if (ctx.tools.fs.existsSync(voicePath)) audioInput = voicePath;
+    } catch {}
+  }
+  if (!audioInput && musicUrl) {
     const candidate = ctx.tools.path.join(ctx.tools.root, musicUrl.replace(/^\//, ''));
     if (ctx.tools.fs.existsSync(candidate)) audioInput = candidate;
   }
 
-  const filterComplex = filters.filter(Boolean).join(';');
   const args = ['-y', ...inputs];
   if (audioInput) args.push('-stream_loop', '-1', '-i', audioInput);
-  args.push('-filter_complex', filterComplex, '-map', `[${vLabel}]`);
+  args.push('-filter_complex', filters.join(';'), '-map', `[${vLabel}]`);
   if (audioInput) args.push('-map', `${slides.length}:a`, '-c:a', 'aac', '-shortest');
   args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', mp4Path);
 
@@ -110,15 +119,11 @@ module.exports = async function run(ctx) {
 
   ctx.progress(100);
   return {
-    summary: `Готовы MP4 (${w}x${h}) и GIF (600x600)`,
+    summary: `Готовы MP4 (${xfadeType}) и GIF (600x600)`,
     slideshow: {
-      width: w,
-      height: h,
-      durationSec: totalSec,
-      slides,
-      musicUrl: musicUrl || null,
-      mp4Url: `/outputs/${mp4File}`,
-      gifUrl: `/outputs/${gifFile}`
+      width: w, height: h, durationSec: totalSec, transition: xfadeType,
+      slides, musicUrl: musicUrl || null,
+      mp4Url: `/outputs/${mp4File}`, gifUrl: `/outputs/${gifFile}`
     }
   };
 };
