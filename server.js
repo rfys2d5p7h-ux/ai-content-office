@@ -262,9 +262,11 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Не найдено' });
 
-  const { decision, headline, caption, slideTexts, publishAt } = req.body;
+  const { decision, headline, caption, keywords, suggestedTags, slideTexts, publishAt } = req.body;
   if (typeof headline === 'string') session.headline = headline;
   if (typeof caption === 'string') session.caption = caption;
+  if (typeof keywords === 'string') session.keywords = keywords;
+  if (Array.isArray(suggestedTags)) session.suggestedTags = suggestedTags;
   if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
   if (typeof publishAt === 'string') session.publishAt = publishAt;
 
@@ -297,6 +299,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   await refreshContentAnalytics();
   broadcast();
 });
+
 
 app.post('/api/tasks/custom', async (req, res) => {
   const worker = db.workers.find((w) => w.id === req.body.workerId) || db.workers.find((w) => w.id === 'w-custom');
