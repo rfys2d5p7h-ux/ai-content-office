@@ -85,7 +85,7 @@ const DEFAULT_DB = {
 };
 
 function loadDb() {
-  if (!fs.existsSync(DB_FILE)) {
+  if (process.env.RESET_DB === '1' || !fs.existsSync(DB_FILE)) {
     fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2));
     return structuredClone(DEFAULT_DB);
   }
@@ -166,6 +166,9 @@ async function refreshContentAnalytics() {
   }));
   await runWorker(anaWorker, { scopeDepartmentId: 'content', posts });
 }
+
+app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
+app.get('/api/state', (_, res) => res.json(db));
 
 app.post('/api/sessions/video', upload.single('video'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Нет видео' });
@@ -303,4 +306,5 @@ app.post('/api/tasks/custom', async (req, res) => {
 });
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
-server.listen(process.env.PORT || 3000, '0.0.0.0', () => console.log('AI Content Office v3 ready'));
+const PORT = process.env.PORT || 3000;
+server.listen(PORT, '0.0.0.0', () => console.log(`AI Content Office v3 ready on port ${PORT}`));
