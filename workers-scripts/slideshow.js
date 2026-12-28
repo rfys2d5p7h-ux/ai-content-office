@@ -13,8 +13,8 @@ module.exports = async function run(ctx) {
     musicUrl
   } = ctx.task.payload;
 
-  const w = Math.max(320, Math.min(1920, Number(width) || 1080));
-  const h = Math.max(320, Math.min(1920, Number(height) || 1350));
+  const w = Math.max(320, Math.min(1920, (Number(width) || 1080) & ~1));
+  const h = Math.max(320, Math.min(1920, (Number(height) || 1350) & ~1));
   const totalSec = Math.max(4, Math.min(60, Number(durationSec) || 12));
   const count = Math.max(1, photos.length);
   const perSlide = Math.max(1.5, totalSec / count);
@@ -49,30 +49,37 @@ module.exports = async function run(ctx) {
 
   const inputs = [];
   const filters = [];
-  const fadeDur = Math.min(0.5, perSlide * 0.25);
+  const fadeDur = Math.min(0.4, Math.max(0.15, perSlide * 0.2));
 
   slides.forEach((s, idx) => {
     const filePath = ctx.tools.path.join(ctx.tools.uploadsDir, s.fileName);
     inputs.push('-loop', '1', '-t', String(perSlide), '-i', filePath);
 
     const txtPath = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-${idx}.txt`);
-    ctx.tools.fs.writeFileSync(txtPath, s.text, 'utf8');
+    ctx.tools.fs.writeFileSync(txtPath, String(s.text || '').slice(0, 140), 'utf8');
 
-    filters.push([
-      `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1`,
-      hasFont ? `drawtext=fontfile='${esc(fontFile)}':textfile='${esc(txtPath)}':fontcolor=white:fontsize=40:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h-th-110` : null,
-      `[v${idx}]`
-    ].filter(Boolean).join(','));
+    const chain = [
+      `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease`,
+      `pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black`,
+      'setsar=1',
+      'format=yuv420p',
+      hasFont
+        ? `drawtext=fontfile='${esc(fontFile)}':textfile='${esc(txtPath)}':fontcolor=white:fontsize=40:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=h-th-110`
+        : null
+    ].filter(Boolean).join(',');
+
+    filters.push(`${chain}[v${idx}]`);
   });
 
   let vLabel = 'v0';
   if (slides.length > 1) {
-    let offset = Math.max(0.5, perSlide - fadeDur);
+    const step = Math.max(0.5, perSlide - fadeDur);
+    let offset = step;
     for (let i = 1; i < slides.length; i++) {
       const next = i === slides.length - 1 ? 'vout' : `vx${i}`;
-      filters.push(`[${vLabel}][v${i}]xfade=transition=fade:duration=${fadeDur}:offset=${offset.toFixed(2)}[${next}]`);
+      filters.push(`[${vLabel}][v${i}]xfade=transition=fade:duration=${fadeDur.toFixed(2)}:offset=${offset.toFixed(2)},format=yuv420p[${next}]`);
       vLabel = next;
-      offset += Math.max(0.5, perSlide - fadeDur);
+      offset += step;
     }
   }
 
@@ -85,16 +92,16 @@ module.exports = async function run(ctx) {
     if (ctx.tools.fs.existsSync(candidate)) audioInput = candidate;
   }
 
+  const filterComplex = filters.filter(Boolean).join(';');
   const args = ['-y', ...inputs];
   if (audioInput) args.push('-stream_loop', '-1', '-i', audioInput);
-  args.push('-filter_complex', filters.join(';'), '-map', `[${vLabel}]`);
+  args.push('-filter_complex', filterComplex, '-map', `[${vLabel}]`);
   if (audioInput) args.push('-map', `${slides.length}:a`, '-c:a', 'aac', '-shortest');
   args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', mp4Path);
 
   await ctx.tools.execFFmpeg(args);
   ctx.progress(75);
 
-  // GIF по умолчанию 600x600px
   await ctx.tools.execFFmpeg([
     '-y', '-i', mp4Path,
     '-vf', 'fps=10,scale=600:600:force_original_aspect_ratio=decrease,pad=600:600:(ow-iw)/2:(oh-ih)/2:black',
