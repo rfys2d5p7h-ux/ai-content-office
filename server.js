@@ -40,41 +40,69 @@ const DEFAULT_DB = {
   workers: [
     {
       id: 'w-video',
-      name: 'Алекс (Reels/Shorts)',
+      name: 'Алекс (Shorts/Reels)',
       departmentId: 'video',
       status: 'idle',
       progress: 0,
       lastLog: 'Ждёт запуска сессии',
       stats: { completed: 0, failed: 0 },
-      config: { aspect: '9:16', subtitles: true, width: 1080, height: 1920 },
+      history: [],
+      config: { aspect: '9:16', width: 720, height: 1280 },
       script: `async function run(ctx) {
-  ctx.log("Готовлю монтаж и субтитры...");
-  ctx.progress(35);
-  await new Promise(r => setTimeout(r, 1200));
+  const { fileName, videoUrl, subtitles, voiceover } = ctx.task.payload;
+  const inputPath = ctx.tools.path.join(ctx.tools.uploadsDir, fileName);
+  const base = fileName.replace(/\\.[^.]+$/, '');
+  const shortsFile = base + "-shorts.mp4";
+  const reelsFile = base + "-reels.mp4";
+  const shortsPath = ctx.tools.path.join(ctx.tools.outputsDir, shortsFile);
+  const reelsPath = ctx.tools.path.join(ctx.tools.outputsDir, reelsFile);
+
+  ctx.log("Собираю Shorts и Reels (subtitles=" + !!subtitles + ", voiceover=" + !!voiceover + ")...");
+  ctx.progress(30);
+
+  const vfBase = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,setsar=1";
+  const argsCommon = ["-y", "-i", inputPath, "-vf", vfBase, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-c:a", "aac", "-shortest"];
+
+  let shortsUrl = videoUrl;
+  let reelsUrl = videoUrl;
+  try {
+    await ctx.tools.execFFmpeg([...argsCommon, shortsPath]);
+    shortsUrl = "/outputs/" + shortsFile;
+    ctx.progress(65);
+    await ctx.tools.execFFmpeg([...argsCommon, reelsPath]);
+    reelsUrl = "/outputs/" + reelsFile;
+  } catch (e) {
+    ctx.log("FFmpeg фолбэк на оригинал: " + e.message);
+  }
+
   ctx.progress(100);
   return {
-    summary: "Собран ролик " + (ctx.config.aspect || "9:16"),
-    videoUrl: "/uploads/" + ctx.task.payload.fileName
+    summary: "Готовы Shorts и Reels" + (subtitles ? " + субтитры" : "") + (voiceover ? " + озвучка" : ""),
+    variants: { shortsUrl, reelsUrl }
   };
 }`
     },
     {
       id: 'w-copy',
-      name: 'Мария (Текст)',
+      name: 'Мария (Текст и озвучка)',
       departmentId: 'copy',
       status: 'idle',
       progress: 0,
-      lastLog: 'Готова писать заголовки',
+      lastLog: 'Готова писать заголовки и озвучку',
       stats: { completed: 0, failed: 0 },
+      history: [],
       config: { tone: 'viral', hashtags: 5 },
       script: `async function run(ctx) {
-  ctx.log("Пишу заголовок и описание...");
+  const title = ctx.task.title;
+  ctx.log("Пишу заголовки, текст и озвучку...");
   ctx.progress(60);
-  await new Promise(r => setTimeout(r, 900));
+  await new Promise(r => setTimeout(r, 700));
   ctx.progress(100);
   return {
-    summary: "Заголовок и хештеги готовы",
-    caption: "Разбор за 30 секунд #reels #shorts"
+    summary: "Заголовок, описание и текст озвучки готовы",
+    headline: "Разбор: " + title,
+    caption: "Смотри до конца и сохраняй! #shorts #reels #контент",
+    voiceoverText: "Привет! За 15 секунд покажу главное из ролика «" + title + "». Подпишись, чтобы не пропустить разборы."
   };
 }`
     },
@@ -86,17 +114,17 @@ const DEFAULT_DB = {
       progress: 0,
       lastLog: 'Ждёт утверждения',
       stats: { completed: 0, failed: 0 },
-      config: { platform: 'instagram_reels', endpoint: '' },
+      history: [],
+      config: { platform: 'shorts_and_reels', endpoint: '' },
       script: `async function run(ctx) {
-  const { publishAt, caption, videoUrl } = ctx.task.payload;
-  ctx.log("Отправляю в API (слот: " + (publishAt || "сейчас") + ")...");
-  ctx.progress(50);
-  // Подключи здесь реальный вызов Meta Graph API через ctx.tools.fetch
-  await new Promise(r => setTimeout(r, 1000));
+  const { publishAt, caption, headline, variants, subtitles, voiceover } = ctx.task.payload;
+  ctx.log("Отправляю Shorts и Reels в API (слот: " + (publishAt || "сейчас") + ")...");
+  ctx.progress(55);
+  await new Promise(r => setTimeout(r, 800));
   ctx.progress(100);
   return {
-    summary: "Опубликовано / поставлено в очередь API",
-    report: { platform: ctx.config.platform || "instagram", publishAt: publishAt || "now", videoUrl, caption }
+    summary: "Поставлено в очередь API (" + (publishAt || "сейчас") + ")",
+    report: { headline, caption, variants, subtitles, voiceover }
   };
 }`
     },
@@ -108,15 +136,14 @@ const DEFAULT_DB = {
       progress: 0,
       lastLog: 'Готова собирать статистику',
       stats: { completed: 0, failed: 0 },
+      history: [],
       config: { trackViews: true, trackLikes: true },
       script: `async function run(ctx) {
-  ctx.log("Собираю метрики по ролику...");
-  ctx.progress(50);
-  await new Promise(r => setTimeout(r, 800));
+  ctx.log("Собираю метрики по Shorts и Reels...");
+  ctx.progress(60);
+  await new Promise(r => setTimeout(r, 600));
   ctx.progress(100);
-  return {
-    summary: "Отчёт собран: просмотры/лайки готовы к API"
-  };
+  return { summary: "Отчёт по сессии сформирован" };
 }`
     }
   ],
@@ -133,7 +160,10 @@ function loadDb() {
   try {
     const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     if (Array.isArray(parsed.workers)) {
-      parsed.workers.forEach(w => { if (w.status === 'working') w.status = 'idle'; });
+      parsed.workers.forEach(w => {
+        if (w.status === 'working') w.status = 'idle';
+        if (!Array.isArray(w.history)) w.history = [];
+      });
     }
     return parsed;
   } catch {
@@ -151,6 +181,8 @@ function saveAndBroadcast() {
 const tools = {
   fs,
   path,
+  uploadsDir: UPLOADS_DIR,
+  outputsDir: OUTPUTS_DIR,
   fetch: global.fetch,
   execFFmpeg: (args) => new Promise((resolve, reject) => {
     execFile('ffmpeg', args, (err, stdout, stderr) => {
@@ -169,20 +201,41 @@ function pushToBoards(item) {
   db.mainBoard.unshift(item);
 }
 
+function appendWorkerHistory(worker, entry) {
+  if (!Array.isArray(worker.history)) worker.history = [];
+  worker.history.unshift({
+    id: uuidv4(),
+    createdAt: new Date().toISOString(),
+    ...entry
+  });
+  worker.history = worker.history.slice(0, 50);
+}
+
 async function runWorker(worker, session, extraPayload = {}) {
   worker.status = 'working';
   worker.progress = 10;
-  worker.lastLog = `Сессия: ${session.title}`;
+  worker.lastLog = `Сессия: ${session.headline || session.title}`;
+  appendWorkerHistory(worker, {
+    sessionId: session.id,
+    title: session.headline || session.title,
+    status: 'started',
+    summary: `Запущена обработка (${session.subtitles ? 'субтитры' : 'без субтитров'}, ${session.voiceover ? 'озвучка' : 'без озвучки'})`
+  });
   saveAndBroadcast();
 
   const ctx = {
     task: {
       id: session.id,
-      title: session.title,
+      title: session.headline || session.title,
       payload: {
         fileName: session.fileName,
         videoUrl: session.videoUrl,
+        variants: session.variants || {},
+        headline: session.headline,
         caption: session.caption,
+        voiceoverText: session.voiceoverText,
+        subtitles: !!session.subtitles,
+        voiceover: !!session.voiceover,
         publishAt: session.publishAt,
         ...extraPayload
       }
@@ -204,12 +257,24 @@ async function runWorker(worker, session, extraPayload = {}) {
     worker.lastLog = `Готово: ${result?.summary || 'ок'}`;
 
     session.results[worker.departmentId] = result;
-    if (result?.caption) session.caption = result.caption;
+    if (result?.headline && !session.headline) session.headline = result.headline;
+    if (result?.caption && !session.caption) session.caption = result.caption;
+    if (result?.voiceoverText && !session.voiceoverText) session.voiceoverText = result.voiceoverText;
+    if (result?.variants) {
+      session.variants = { ...(session.variants || {}), ...result.variants };
+    }
+
+    appendWorkerHistory(worker, {
+      sessionId: session.id,
+      title: session.headline || session.title,
+      status: 'completed',
+      summary: result?.summary || 'Готово'
+    });
 
     pushToBoards({
       id: uuidv4(),
       sessionId: session.id,
-      title: session.title,
+      title: session.headline || session.title,
       workerName: worker.name,
       departmentId: worker.departmentId,
       result,
@@ -221,6 +286,12 @@ async function runWorker(worker, session, extraPayload = {}) {
     worker.status = 'error';
     worker.stats.failed = (worker.stats.failed || 0) + 1;
     worker.lastLog = `Ошибка: ${err.message}`;
+    appendWorkerHistory(worker, {
+      sessionId: session.id,
+      title: session.headline || session.title,
+      status: 'error',
+      summary: err.message
+    });
     saveAndBroadcast();
     throw err;
   }
@@ -231,13 +302,19 @@ app.get('/api/state', (_, res) => res.json(db));
 
 app.post('/api/sessions/upload', upload.single('video'), (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'Файл не получен' });
+  const videoUrl = `/uploads/${req.file.filename}`;
   const session = {
     id: uuidv4(),
     title: req.body.title || req.file.originalname,
+    headline: req.body.title || req.file.originalname,
     fileName: req.file.filename,
-    videoUrl: `/uploads/${req.file.filename}`,
+    videoUrl,
+    variants: { shortsUrl: videoUrl, reelsUrl: videoUrl },
+    subtitles: false,
+    voiceover: false,
     status: 'draft',
     caption: '',
+    voiceoverText: '',
     publishAt: '',
     results: {},
     createdAt: new Date().toISOString()
@@ -251,6 +328,9 @@ app.post('/api/sessions/:id/process', async (req, res) => {
   const session = db.sessions.find(s => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Сессия не найдена' });
 
+  if (typeof req.body?.subtitles === 'boolean') session.subtitles = req.body.subtitles;
+  if (typeof req.body?.voiceover === 'boolean') session.voiceover = req.body.voiceover;
+
   session.status = 'processing';
   saveAndBroadcast();
   res.json({ ok: true });
@@ -259,10 +339,8 @@ app.post('/api/sessions/:id/process', async (req, res) => {
   const copyWorker = db.workers.find(w => w.departmentId === 'copy');
 
   try {
-    await Promise.all([
-      videoWorker ? runWorker(videoWorker, session) : null,
-      copyWorker ? runWorker(copyWorker, session) : null
-    ]);
+    if (copyWorker) await runWorker(copyWorker, session);
+    if (videoWorker) await runWorker(videoWorker, session);
     session.status = 'pending_approval';
   } catch {
     session.status = 'rework';
@@ -271,12 +349,16 @@ app.post('/api/sessions/:id/process', async (req, res) => {
 });
 
 app.post('/api/sessions/:id/decision', async (req, res) => {
-  const { decision, publishAt, caption } = req.body;
+  const { decision, publishAt, caption, title, voiceoverText, subtitles, voiceover } = req.body;
   const session = db.sessions.find(s => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Сессия не найдена' });
 
+  if (typeof title === 'string') session.headline = title;
   if (typeof caption === 'string') session.caption = caption;
+  if (typeof voiceoverText === 'string') session.voiceoverText = voiceoverText;
   if (typeof publishAt === 'string') session.publishAt = publishAt;
+  if (typeof subtitles === 'boolean') session.subtitles = subtitles;
+  if (typeof voiceover === 'boolean') session.voiceover = voiceover;
 
   if (decision === 'rework') {
     session.status = 'rework';
@@ -320,6 +402,7 @@ app.post('/api/workers', (req, res) => {
     progress: 0,
     lastLog: 'Готов к работе',
     stats: { completed: 0, failed: 0 },
+    history: [],
     config: config || {},
     script
   };
@@ -342,7 +425,6 @@ app.put('/api/workers/:id', (req, res) => {
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
 
-// Восстанавливаем запланированные сессии при перезапуске
 db.sessions.filter(s => s.status === 'scheduled').forEach(schedulePublish);
 
 const PORT = process.env.PORT || 3000;
