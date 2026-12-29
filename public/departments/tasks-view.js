@@ -1,177 +1,120 @@
-import { escapeHtml, formatWorkerLabel, getTasksQueue, STATUS_LABELS } from '../core/ui-core.js';
+import { escapeHtml } from '../core/ui-core.js';
 
-export function renderTasksView(container, store, actions = {}) {
+const COLUMNS = [
+  { id: 'todo', title: 'Do zrobienia' },
+  { id: 'doing', title: 'W toku' },
+  { id: 'done', title: 'Gotowe' }
+];
+
+export function renderTasksView(container, store) {
   if (!container) return;
   const state = store.getState();
-  const { db, drafts } = state;
-  const departments = Array.isArray(db.departments) ? db.departments : [];
-  const { workerTasks, sessionTasks } = getTasksQueue(db);
+  const tasks = Array.isArray(state.drafts.humanTasks) ? state.drafts.humanTasks : [];
+  const query = String(state.drafts.searchQuery || '').trim().toLowerCase();
 
-  const filter = drafts.taskFilter || 'all';
-  const query = String(drafts.searchQuery || '').trim().toLowerCase();
-
-  const matches = (item) => {
-    const statusOk = filter === 'all' || item.status === filter;
-    const textOk =
-      !query ||
-      item.title.toLowerCase().includes(query) ||
-      String(item.log || '').toLowerCase().includes(query);
-    return statusOk && textOk;
-  };
-
-  const filteredWorkers = workerTasks.filter(matches);
-  const filteredSessions = sessionTasks.filter(matches);
-
-  const deptMap = Object.fromEntries(departments.map((d) => [d.id, d.name]));
+  const filtered = query
+    ? tasks.filter(
+        (t) =>
+          t.title.toLowerCase().includes(query) ||
+          String(t.assignee || '').toLowerCase().includes(query)
+      )
+    : tasks;
 
   container.innerHTML = `
-    <section class="panel tasks-dashboard">
+    <section class="panel">
       <div class="panel-head">
         <div>
-          <h2>Zadania</h2>
-          <p class="muted">Kolejka działów i aktywnych sesji (bez nazwisk)</p>
+          <h2>Zadania Scrum (notatki)</h2>
+          <p class="muted">Sprawy dla ludzi — niezależne od działów AI</p>
         </div>
-        <div class="tasks-controls">
+        <input
+          type="search"
+          class="input tasks-search"
+          placeholder="Szukaj notatki lub osoby..."
+          value="${escapeHtml(state.drafts.searchQuery || '')}"
+          data-human-search
+        />
+      </div>
+
+      <form class="card human-task-form" data-human-form>
+        <div class="human-form-row">
           <input
-            type="search"
-            class="input tasks-search"
-            placeholder="Szukaj zadania lub działu..."
-            value="${escapeHtml(drafts.searchQuery || '')}"
-            data-task-search
+            type="text"
+            name="title"
+            class="input"
+            placeholder="Np. Przygotować raport do banku"
+            required
           />
-          <div class="segmented" role="tablist" aria-label="Filtr statusów zadań">
-            ${[
-              ['all', 'Wszystkie'],
-              ['working', 'W toku'],
-              ['pending_approval', 'Akceptacja'],
-              ['error', 'Błędy']
-            ]
-              .map(
-                ([key, label]) => `
-                  <button
-                    type="button"
-                    class="seg-btn ${filter === key ? 'is-active' : ''}"
-                    data-task-filter="${key}"
-                  >${label}</button>
-                `
-              )
-              .join('')}
-          </div>
+          <input
+            type="text"
+            name="assignee"
+            class="input"
+            placeholder="Kto (opcjonalnie)"
+          />
+          <button type="submit" class="btn btn-primary">Dodaj</button>
         </div>
-      </div>
+      </form>
 
-      <div class="tasks-grid">
-        <div class="card">
-          <div class="card-head">
-            <h3>Stanowiska działów</h3>
-            <span class="badge">${filteredWorkers.length}</span>
-          </div>
-          <ul class="task-list">
-            ${
-              filteredWorkers.length
-                ? filteredWorkers
-                    .map(
-                      (t) => `
-                        <li class="task-row" data-status="${escapeHtml(t.status)}">
-                          <div class="task-main">
-                            <strong>${escapeHtml(t.title)}</strong>
-                            <span class="muted">${escapeHtml(t.log)}</span>
-                          </div>
-                          <div class="task-meta">
-                            <span class="status-pill status-${escapeHtml(t.status)}">${escapeHtml(STATUS_LABELS[t.status] || t.status)}</span>
-                            <div class="progress-bar"><span style="width:${Math.max(0, Math.min(100, t.progress))}%"></span></div>
-                          </div>
-                        </li>
-                      `
-                    )
-                    .join('')
-                : '<li class="muted">Brak zadań spełniających filtr.</li>'
-            }
-          </ul>
-        </div>
-
-        <div class="card">
-          <div class="card-head">
-            <h3>Sesje w kolejce</h3>
-            <span class="badge">${filteredSessions.length}</span>
-          </div>
-          <ul class="task-list">
-            ${
-              filteredSessions.length
-                ? filteredSessions
-                    .map(
-                      (s) => `
-                        <li class="task-row" data-status="${escapeHtml(s.status)}">
-                          <div class="task-main">
-                            <strong>${escapeHtml(s.title)}</strong>
-                            <span class="muted">${escapeHtml(deptMap[s.departmentId] || 'Tworzenie treści')} • ${escapeHtml(s.log)}</span>
-                          </div>
-                          <div class="task-actions">
-                            <button
-                              type="button"
-                              class="btn btn-sm"
-                              data-open-session="${escapeHtml(s.sessionId)}"
-                            >Otwórz</button>
-                          </div>
-                        </li>
-                      `
-                    )
-                    .join('')
-                : '<li class="muted">Wszystkie sesje są opublikowane lub odfiltrowane.</li>'
-            }
-          </ul>
-        </div>
-      </div>
-
-      <div class="card task-custom-card">
-        <h3>Szybkie zadanie własne</h3>
-        <form class="task-custom-form" data-custom-task-form>
-          <select name="workerId" class="input">
-            ${(db.workers || [])
-              .map(
-                (w) =>
-                  `<option value="${escapeHtml(w.id)}">${escapeHtml(formatWorkerLabel(w, departments))}</option>`
-              )
-              .join('')}
-          </select>
-          <input type="text" name="title" class="input" placeholder="Np. Audyt kampanii PL" required />
-          <input type="text" name="note" class="input" placeholder="Uwagi (opcjonalnie)" />
-          <button type="submit" class="btn btn-primary">Wyślij</button>
-        </form>
+      <div class="scrum-grid">
+        ${COLUMNS.map((col) => {
+          const items = filtered.filter((t) => t.status === col.id);
+          return `
+            <div class="scrum-col">
+              <div class="scrum-col-head">
+                <strong>${col.title}</strong>
+                <span class="badge">${items.length}</span>
+              </div>
+              <div class="scrum-col-body">
+                ${
+                  items.length
+                    ? items
+                        .map(
+                          (t) => `
+                            <div class="scrum-note">
+                              <div class="task-main">
+                                <strong>${escapeHtml(t.title)}</strong>
+                                ${t.assignee ? `<span class="muted small-meta">${escapeHtml(t.assignee)}</span>` : ''}
+                              </div>
+                              <div class="scrum-note-actions">
+                                ${col.id !== 'todo' ? `<button type="button" class="btn btn-sm" data-move="${escapeHtml(t.id)}" data-status="todo">←</button>` : ''}
+                                ${col.id !== 'doing' ? `<button type="button" class="btn btn-sm" data-move="${escapeHtml(t.id)}" data-status="doing">W toku</button>` : ''}
+                                ${col.id !== 'done' ? `<button type="button" class="btn btn-sm btn-primary" data-move="${escapeHtml(t.id)}" data-status="done">✓</button>` : ''}
+                                <button type="button" class="btn btn-ghost btn-sm" data-del="${escapeHtml(t.id)}">✕</button>
+                              </div>
+                            </div>
+                          `
+                        )
+                        .join('')
+                    : '<div class="muted small-meta">Brak zadań</div>'
+                }
+              </div>
+            </div>
+          `;
+        }).join('')}
       </div>
     </section>
   `;
 
-  const searchInput = container.querySelector('[data-task-search]');
-  searchInput?.addEventListener('input', (e) => {
+  container.querySelector('[data-human-search]')?.addEventListener('input', (e) => {
     store.updateDrafts({ searchQuery: e.target.value });
   });
 
-  container.querySelectorAll('[data-task-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      store.updateDrafts({ taskFilter: btn.dataset.taskFilter });
-    });
-  });
-
-  container.querySelectorAll('[data-open-session]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      store.setSession(btn.dataset.openSession);
-      store.setTab('sessions');
-      actions.onOpenSession?.(btn.dataset.openSession);
-    });
-  });
-
-  const form = container.querySelector('[data-custom-task-form]');
-  form?.addEventListener('submit', async (e) => {
+  container.querySelector('[data-human-form]')?.addEventListener('submit', (e) => {
     e.preventDefault();
-    const fd = new FormData(form);
-    const payload = {
-      workerId: fd.get('workerId'),
-      title: String(fd.get('title') || '').trim(),
-      note: String(fd.get('note') || '').trim()
-    };
-    if (!payload.title) return;
-    await actions.onCreateCustomTask?.(payload);
-    form.reset();
+    const fd = new FormData(e.target);
+    store.addHumanTask(fd.get('title'), fd.get('assignee'));
+    e.target.reset();
+  });
+
+  container.querySelectorAll('[data-move]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.moveHumanTask(btn.dataset.move, btn.dataset.status);
+    });
+  });
+
+  container.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.removeHumanTask(btn.dataset.del);
+    });
   });
 }
