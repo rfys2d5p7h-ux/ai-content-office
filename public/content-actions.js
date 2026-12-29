@@ -3,38 +3,38 @@ window.ContentActions = {
     this.api = api;
     return `
       <div class="actions">
-        <button onclick="ContentActions.openVideo()">Видео</button>
-        <button class="ghost" onclick="ContentActions.openSlideshow()">Слайдшоу / GIF</button>
-        <button class="ghost" onclick="ContentActions.openCustom()">Задача</button>
+        <button onclick="ContentActions.openVideo()">Wideo</button>
+        <button class="ghost" onclick="ContentActions.openSlideshow()">Pokaz slajdów / GIF</button>
+        <button class="ghost" onclick="ContentActions.openCustom()">Zadanie</button>
       </div>
     `;
   },
   openVideo() {
     this.api.openModal(`
-      <div class="head"><h3>Новое видео</h3><button class="ghost" onclick="closeModal()">✕</button></div>
-      <input id="vTitle" class="field" placeholder="Название" />
-      <input id="vKw" class="field" placeholder="Ключевые слова" />
+      <div class="head"><h3>Nowe wideo</h3><button class="ghost" onclick="closeModal()">✕</button></div>
+      <input id="vTitle" class="field" placeholder="Nazwa / nagłówek" />
+      <input id="vKw" class="field" placeholder="Słowa kluczowe" />
       <div class="grid-2">
-        <input id="vPrice" class="field" placeholder="Цена (например: 1990 ₽)" />
-        <input id="vEndSec" class="field" type="number" value="4" min="1" max="15" placeholder="Финальный слайд (сек)" />
+        <input id="vPrice" class="field" placeholder="Cena (np. 199 zł)" />
+        <input id="vEndSec" class="field" type="number" value="4" min="1" max="15" placeholder="Slajd końcowy (s)" />
       </div>
-      <input id="vEndText" class="field" placeholder="Текст на финальном слайде" />
-      <label><small>Голос озвучки</small>
+      <input id="vEndText" class="field" placeholder="Krótki CTA na slajdzie końcowym" />
+      <label><small>Głos lektora</small>
         <select id="vVoicePreset" class="field">
-          <option value="ru_female">Русский (мягкий)</option>
-          <option value="ru_male">Русский (низкий)</option>
-          <option value="ru_fast">Русский (динамичный)</option>
+          <option value="pl_female">Polski (kobieta, naturalny)</option>
+          <option value="pl_male">Polski (mężczyzna, reklama)</option>
+          <option value="pl_fast">Polski (dynamiczny)</option>
+          <option value="pl_piper">Polski (Piper HD — lokalnie)</option>
           <option value="en_clear">English (neutral)</option>
-          <option value="piper">Piper (если задан PIPER_MODEL)</option>
         </select>
       </label>
-      <label><input id="vSub" type="checkbox" checked /> Текст на кадре</label>
-      <label><input id="vVoice" type="checkbox" /> Озвучка голосом</label>
-      <label><small>Видео</small><input id="vFile" type="file" accept="video/*" class="field" /></label>
-      <label><small>Фото финального слайда (опционально)</small><input id="vEndFile" type="file" accept="image/*" class="field" /></label>
+      <label><input id="vSub" type="checkbox" checked /> Napisy na kadrze</label>
+      <label><input id="vVoice" type="checkbox" /> Lektor (TTS)</label>
+      <label><small>Plik wideo</small><input id="vFile" type="file" accept="video/*" class="field" /></label>
+      <label><small>Zdjęcie slajdu końcowego (opcjonalnie)</small><input id="vEndFile" type="file" accept="image/*" class="field" /></label>
       <div class="actions">
-        <button class="ok" onclick="ContentActions.submitVideo()">Запустить</button>
-        <button class="ghost" onclick="closeModal()">Отмена</button>
+        <button class="ok" onclick="ContentActions.submitVideo()">Uruchom</button>
+        <button class="ghost" onclick="closeModal()">Anuluj</button>
       </div>
     `);
   },
@@ -58,28 +58,28 @@ window.ContentActions = {
   },
   openSlideshow() {
     this.api.openModal(`
-      <div class="head"><h3>Слайдшоу (MP4 + GIF 600x600)</h3><button class="ghost" onclick="closeModal()">✕</button></div>
-      <input id="sTitle" class="field" placeholder="Название" />
-      <input id="sKw" class="field" placeholder="Ключевые слова" />
+      <div class="head"><h3>Pokaz slajdów (MP4 + GIF 600x600)</h3><button class="ghost" onclick="closeModal()">✕</button></div>
+      <input id="sTitle" class="field" placeholder="Nazwa / nagłówek" />
+      <input id="sKw" class="field" placeholder="Słowa kluczowe" />
       <div class="grid-2">
-        <input id="sW" class="field" type="number" value="1080" placeholder="Ширина px" />
-        <input id="sH" class="field" type="number" value="1350" placeholder="Высота px" />
+        <input id="sW" class="field" type="number" value="1080" placeholder="Szerokość px" />
+        <input id="sH" class="field" type="number" value="1350" placeholder="Wysokość px" />
       </div>
-      <input id="sDur" class="field" type="number" value="12" placeholder="Длина (сек)" />
-      <label><small>Голос озвучки</small>
+      <input id="sDur" class="field" type="number" value="12" placeholder="Czas trwania (s)" />
+      <label><small>Głos lektora</small>
         <select id="sVoicePreset" class="field">
-          <option value="ru_female">Русский (мягкий)</option>
-          <option value="ru_male">Русский (низкий)</option>
-          <option value="ru_fast">Русский (динамичный)</option>
+          <option value="pl_female">Polski (kobieta, naturalny)</option>
+          <option value="pl_male">Polski (mężczyzna, reklama)</option>
+          <option value="pl_fast">Polski (dynamiczny)</option>
+          <option value="pl_piper">Polski (Piper HD — lokalnie)</option>
           <option value="en_clear">English (neutral)</option>
-          <option value="piper">Piper (если задан PIPER_MODEL)</option>
         </select>
       </label>
-      <label><input id="sVoice" type="checkbox" /> Озвучка голосом (иначе случайный трек)</label>
+      <label><input id="sVoice" type="checkbox" /> Lektor (TTS)</label>
       <input id="sFiles" type="file" accept="image/*" multiple class="field" />
       <div class="actions">
-        <button class="ok" onclick="ContentActions.submitSlideshow()">Превью слайдов</button>
-        <button class="ghost" onclick="closeModal()">Отмена</button>
+        <button class="ok" onclick="ContentActions.submitSlideshow()">Podgląd slajdów</button>
+        <button class="ghost" onclick="closeModal()">Anuluj</button>
       </div>
     `);
   },
@@ -100,12 +100,12 @@ window.ContentActions = {
   },
   openCustom() {
     this.api.openModal(`
-      <div class="head"><h3>Произвольная задача</h3><button class="ghost" onclick="closeModal()">✕</button></div>
-      <input id="cTitle" class="field" placeholder="Название задачи" />
-      <input id="cNote" class="field" placeholder="Описание / параметры" />
+      <div class="head"><h3>Zadanie własne</h3><button class="ghost" onclick="closeModal()">✕</button></div>
+      <input id="cTitle" class="field" placeholder="Tytuł zadania" />
+      <input id="cNote" class="field" placeholder="Opis / parametry" />
       <div class="actions">
-        <button class="ok" onclick="ContentActions.submitCustom()">Выполнить</button>
-        <button class="ghost" onclick="closeModal()">Отмена</button>
+        <button class="ok" onclick="ContentActions.submitCustom()">Wykonaj</button>
+        <button class="ghost" onclick="closeModal()">Anuluj</button>
       </div>
     `);
   },
