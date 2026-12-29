@@ -1,44 +1,54 @@
 <!DOCTYPE html>
-<html lang="pl">
+<html lang="pl" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Biuro</title>
-  <link rel="stylesheet" href="/app.css" />
+  <title>StudioPro — AI Biuro</title>
+  <link rel="stylesheet" href="/styles/tokens.css" />
+  <link rel="stylesheet" href="/styles/layout.css" />
+  <link rel="stylesheet" href="/styles/components.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="actions">
-      <strong>AI Biuro</strong>
-      <button type="button" class="ghost" onclick="openSettings()" title="Ustawienia, historia i błędy">⚙</button>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <span class="brand-mark">▶</span>
+        <strong>StudioPro</strong>
+      </div>
+      <nav class="nav-list" id="sideNav"></nav>
+      <div class="sidebar-footer">
+        <button type="button" class="nav-btn" onclick="SettingsModule.open('general')">⚙ Ustawienia</button>
+        <button type="button" class="nav-btn" onclick="SettingsModule.open('notifications')">🔔 Powiadomienia <span class="badge warn" id="errBadge">0</span></button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <input id="globalSearch" class="search-input" placeholder="Szukaj zadań, projektów..." oninput="AppStore.setSearch(this.value)" />
+        <div class="topbar-actions">
+          <small id="connStatus">online</small>
+          <button type="button" class="ghost icon-btn" onclick="SettingsModule.open('logs')" title="Historia i błędy">📋</button>
+          <button type="button" class="primary" onclick="ContentActions.openCreateMenu()">+ Dodaj zadanie</button>
+        </div>
+      </header>
+
+      <main class="content-wrap" id="viewRoot"></main>
     </div>
-    <small id="connStatus">online</small>
-  </header>
+  </div>
 
-  <main class="wrap">
-    <section class="panel">
-      <div class="head"><span>Działy</span><small>klik = zespół i raport</small></div>
-      <div id="departments" class="grid-4"></div>
-    </section>
-
-    <section class="grid-2">
-      <details class="panel">
-        <summary class="head"><span>Sesje</span><span id="sessionsCount" class="badge">0</span></summary>
-        <div id="sessionsList" class="list"></div>
-      </details>
-
-      <details class="panel" open>
-        <summary class="head"><span>Akceptacje</span><span id="approvalsCount" class="badge warn">0</span></summary>
-        <div id="approvalsList" class="list"></div>
-      </details>
-    </section>
-  </main>
-
-  <div id="modal" class="modal hidden" onclick="if(event.target===this)closeModal()">
+  <div id="modal" class="modal hidden" onclick="if(event.target===this)Modal.close()">
     <div id="modalBox" class="modal-box"></div>
   </div>
 
-  <script src="/content-actions.js"></script>
+  <script src="/core/store.js"></script>
+  <script src="/core/ws.js"></script>
+  <script src="/core/modal.js"></script>
+  <script src="/departments/content-actions.js"></script>
+  <script src="/departments/marketing-view.js"></script>
+  <script src="/sessions/end-slide-editor.js"></script>
+  <script src="/sessions/session-modal.js"></script>
+  <script src="/settings/settings-tabs.js"></script>
+  <script src="/settings/settings-modal.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
