@@ -4,30 +4,48 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>StudioPro — AI Content Office</title>
-    <link rel="stylesheet" href="/styles/tokens.css?v=2" />
-    <link rel="stylesheet" href="/styles/components.css?v=2" />
-    <link rel="stylesheet" href="/app.css?v=2" />
-    <link rel="stylesheet" href="/styles/studiopro.css?v=2" />
+    <link rel="stylesheet" href="/app.css?v=3" />
   </head>
   <body>
     <div id="app" class="app-shell">
-      <header class="topbar">
+      <aside class="sidebar">
         <div class="brand">
+          <span class="brand-mark">SP</span>
           <strong>StudioPro</strong>
-          <span class="badge" data-ws-status>Łączenie...</span>
         </div>
-        <nav class="topnav" role="tablist" aria-label="Nawigacja główna">
-          <button type="button" class="nav-btn is-active" data-tab="dashboard">Pulpit</button>
-          <button type="button" class="nav-btn" data-tab="tasks">Zadania</button>
-          <button type="button" class="nav-btn" data-tab="departments">Działy</button>
+        <nav class="nav-list">
+          <button type="button" class="nav-btn is-active" data-tab="dashboard">Dashboard</button>
+          <button type="button" class="nav-btn" data-dept-nav="content">Content</button>
+          <button type="button" class="nav-btn" data-dept-nav="marketing">Marketing</button>
+          <button type="button" class="nav-btn" data-dept-nav="analytics">Analiza</button>
+          <button type="button" class="nav-btn" data-dept-nav="accounting">Księgowość</button>
+          <button type="button" class="nav-btn" data-tab="tasks">Zadania Scrum</button>
           <button type="button" class="nav-btn" data-tab="sessions">Sesje</button>
           <button type="button" class="nav-btn" data-tab="settings">Ustawienia</button>
         </nav>
-      </header>
+        <div class="sidebar-footer">
+          <button type="button" class="nav-btn" data-open-notifications>
+            Powiadomienia <span class="badge" data-notif-count>0</span>
+          </button>
+          <button type="button" class="nav-btn" data-reset-local>Reset pamięci</button>
+        </div>
+      </aside>
 
-      <main id="view-root" class="view-root"></main>
+      <div class="main-col">
+        <header class="topbar">
+          <input type="search" class="search-input" data-global-search placeholder="Szukaj zadań, sesji, notatek..." />
+          <div class="topbar-actions">
+            <span class="badge" data-ws-status>Łączenie...</span>
+          </div>
+        </header>
+        <main id="view-root" class="content-wrap"></main>
+      </div>
     </div>
 
-    <script type="module" src="/app.js?v=2"></script>
+    <div class="modal hidden" data-modal>
+      <div class="modal-box" data-modal-box></div>
+    </div>
+
+    <script type="module" src="/app.js?v=3"></script>
   </body>
 </html>
