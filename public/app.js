@@ -6,6 +6,18 @@ const viewRoot = document.getElementById('view-root');
 const wsBadge = document.querySelector('[data-ws-status]');
 const navButtons = [...document.querySelectorAll('[data-tab]')];
 
+const DEFAULT_END_LAYOUT = {
+  title: { row: 0, col: 1 },
+  price: { row: 1, col: 1 },
+  cta: { row: 2, col: 1 }
+};
+
+const DEFAULT_MUSIC = [
+  { url: '/assets/music/track-1.wav', label: 'Utwór 1 — Spokojne tło (Free)' },
+  { url: '/assets/music/track-2.wav', label: 'Utwór 2 — Dynamiczny bit (Free)' },
+  { url: '/assets/music/track-3.wav', label: 'Utwór 3 — Lekki puls (Free)' }
+];
+
 let voicesCache = {
   pl_female: { label: 'Polski (kobieta, naturalny)' },
   pl_male: { label: 'Polski (mężczyzna, reklama)' },
@@ -15,7 +27,9 @@ let voicesCache = {
 };
 
 let statusBanner = '';
-let activeGridSlot = 'title';
+let studioGridSlot = 'title';
+let reviewGridSlot = 'title';
+const reviewDrafts = new Map();
 
 const api = {
   async getState() {
@@ -82,6 +96,107 @@ function setBanner(text) {
   render(store.getState());
 }
 
+function normalizeLayout(raw) {
+  return {
+    title: {
+      row: Math.max(0, Math.min(2, Number(raw?.title?.row ?? DEFAULT_END_LAYOUT.title.row))),
+      col: Math.max(0, Math.min(2, Number(raw?.title?.col ?? DEFAULT_END_LAYOUT.title.col)))
+    },
+    price: {
+      row: Math.max(0, Math.min(2, Number(raw?.price?.row ?? DEFAULT_END_LAYOUT.price.row))),
+      col: Math.max(0, Math.min(2, Number(raw?.price?.col ?? DEFAULT_END_LAYOUT.price.col)))
+    },
+    cta: {
+      row: Math.max(0, Math.min(2, Number(raw?.cta?.row ?? DEFAULT_END_LAYOUT.cta.row))),
+      col: Math.max(0, Math.min(2, Number(raw?.cta?.col ?? DEFAULT_END_LAYOUT.cta.col)))
+    }
+  };
+}
+
+function buildTags(session, draft) {
+  if (Array.isArray(draft?.tags) && draft.tags.length) return draft.tags;
+  const rawList = [
+    ...(Array.isArray(session?.suggestedTags) ? session.suggestedTags : []),
+    ...String(draft?.keywords ?? session?.keywords ?? '')
+      .split(',')
+      .map((s) => s.trim())
+  ];
+  const cleaned = [];
+  const seen = new Set();
+  for (const item of rawList) {
+    const t = String(item || '').replace(/^#+/, '').trim();
+    if (!t) continue;
+    const key = t.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    cleaned.push(t);
+    if (cleaned.length >= 16) break;
+  }
+  if (!cleaned.length) {
+    const base = String(session?.headline || session?.title || 'oferta').trim();
+    return [base, `${base} PL`, 'polecane', 'nowość', 'okazja'];
+  }
+  return cleaned;
+}
+
+function generateCaptionVariant(headline, keywords, price, cta, seed = 0) {
+  const title = String(headline || 'Nowy materiał').trim();
+  const kwList = String(keywords || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const kwLine = kwList.length ? kwList.slice(0, 4).join(', ') : 'sprawdzony wybór';
+  const pricePart = price ? ` Cena: ${price}.` : '';
+  const ctaPart = cta ? ` ${cta}` : ' Zapisz na później!';
+
+  const variants = [
+    `${title} — ${kwLine}.${pricePart}${ctaPart}`,
+    `Krótki przegląd: ${title}. Kluczowe hasła: ${kwLine}.${pricePart}${ctaPart}`,
+    `Warto zobaczyć: ${title} (${kwLine}).${pricePart}${ctaPart}`,
+    `${title} w praktyce — ${kwLine}.${pricePart} Napisz w komentarzu, co myślisz!`
+  ];
+  return variants[Math.abs(Number(seed) || 0) % variants.length];
+}
+
+function getReviewDraft(session, storeDrafts) {
+  const existing = reviewDrafts.get(session.id);
+  if (existing) return existing;
+
+  const initial = {
+    headline: session.headline || session.title || '',
+    keywords: session.keywords || '',
+    price: session.price || '',
+    endSlideSec: Number(session.endSlideSec) || 4,
+    endSlideText: session.endSlideText || '',
+    endSlideLayout: normalizeLayout(session.endSlideLayout || storeDrafts.endSlideLayout),
+    voicePreset: session.voicePreset || storeDrafts.voicePreset || 'pl_female',
+    musicUrl: session.musicUrl || storeDrafts.musicUrl || DEFAULT_MUSIC[0].url,
+    caption: session.caption || '',
+    captionSeed: 0,
+    tags: buildTags(session, null)
+  };
+  if (!initial.caption) {
+    initial.caption = generateCaptionVariant(
+      initial.headline,
+      initial.keywords,
+      initial.price,
+      initial.endSlideText,
+      0
+    );
+  }
+  reviewDrafts.set(session.id, initial);
+  return initial;
+}
+
+async function copyToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    setBanner('Skopiowano tagi do schowka.');
+  } catch {
+    setBanner('Nie udało się skopiować automatycznie.');
+  }
+}
+
 const actions = {
   voices: voicesCache,
   onConnectIntegration: async (provider, payload) => {
@@ -105,8 +220,9 @@ function renderContentStudio(drafts) {
     )
     .join('');
 
-  const gridWidget = renderGrid3x3(drafts.endSlideLayout, (row, col) => {
-    store.setEndLayoutCell(activeGridSlot, row, col);
+  const layout = normalizeLayout(drafts.endSlideLayout);
+  const gridWidget = renderGrid3x3(layout, (row, col) => {
+    store.setEndLayoutCell(studioGridSlot, row, col);
   });
 
   return {
@@ -115,30 +231,36 @@ function renderContentStudio(drafts) {
         <details class="card accordion">
           <summary class="accordion-head"><strong>Nowe wideo</strong><span class="muted">9:16 i 4:5</span></summary>
           <form class="creator-form" data-video-form enctype="multipart/form-data">
-            <label class="field-label">Plik wideo</label>
+            <label class="field-label">Wideo (MP4/MOV)</label>
             <input type="file" name="video" accept="video/*" class="input" required />
             <label class="field-label">Tytuł</label>
             <input type="text" name="title" class="input" placeholder="Np. Test produktu PL" />
             <label class="field-label">Słowa kluczowe</label>
-            <input type="text" name="keywords" class="input" placeholder="promocja, opinie" />
+            <input type="text" name="keywords" class="input" placeholder="promocja, opinie, nowość" />
             <div class="form-row-2">
               <div>
                 <label class="field-label">Cena</label>
                 <input type="text" name="price" class="input" placeholder="199 zł" />
               </div>
               <div>
-                <label class="field-label">Slajd końcowy (s)</label>
+                <label class="field-label">CTA</label>
+                <input type="text" name="endSlideText" class="input" placeholder="Sprawdź w linku w bio" />
+              </div>
+            </div>
+            <div class="form-row-2">
+              <div>
+                <label class="field-label">Slajd końcowy (obraz)</label>
+                <input type="file" name="endSlide" accept="image/*" class="input" />
+              </div>
+              <div>
+                <label class="field-label">Czas slajdu (s)</label>
                 <input type="number" name="endSlideSec" min="1" max="15" value="4" class="input" />
               </div>
             </div>
-            <label class="field-label">Slajd końcowy (obraz)</label>
-            <input type="file" name="endSlide" accept="image/*" class="input" />
-            <label class="field-label">Tekst CTA</label>
-            <input type="text" name="endSlideText" class="input" placeholder="Sprawdź w linku w bio" />
 
             <div class="grid-box">
               <div class="row-between">
-                <span class="field-label">Siatka napisów (3×3)</span>
+                <span class="field-label">Siatka napisów na slajdzie końcowym (3×3)</span>
                 <div class="segmented">
                   ${[
                     ['title', 'T'],
@@ -147,7 +269,7 @@ function renderContentStudio(drafts) {
                   ]
                     .map(
                       ([slot, label]) =>
-                        `<button type="button" class="seg-btn ${activeGridSlot === slot ? 'is-active' : ''}" data-studio-slot="${slot}">${label}</button>`
+                        `<button type="button" class="seg-btn ${studioGridSlot === slot ? 'is-active' : ''}" data-studio-slot="${slot}">${label}</button>`
                     )
                     .join('')}
                 </div>
@@ -155,7 +277,7 @@ function renderContentStudio(drafts) {
               <div data-studio-grid>${gridWidget.html}</div>
             </div>
 
-            <label class="field-label">Głos TTS</label>
+            <label class="field-label">Głos lektora</label>
             <select name="voicePreset" class="input">${voiceOptions}</select>
             <div class="checks-row">
               <label><input type="checkbox" name="subtitles" checked /> Napisy</label>
@@ -166,12 +288,24 @@ function renderContentStudio(drafts) {
         </details>
 
         <details class="card accordion">
-          <summary class="accordion-head"><strong>Wideo ze slajdów</strong><span class="muted">do 12 zdjęć</span></summary>
+          <summary class="accordion-head"><strong>Wideo ze slajdów</strong><span class="muted">zdjęcia + końcowy</span></summary>
           <form class="creator-form" data-slideshow-form enctype="multipart/form-data">
-            <label class="field-label">Zdjęcia</label>
+            <label class="field-label">Zdjęcia (do 12 plików)</label>
             <input type="file" name="photos" accept="image/*" multiple class="input" required />
             <label class="field-label">Tytuł</label>
             <input type="text" name="title" class="input" placeholder="Np. TOP 5 zalet" />
+            <label class="field-label">Słowa kluczowe</label>
+            <input type="text" name="keywords" class="input" placeholder="poradnik, zestawienie, PL" />
+            <div class="form-row-2">
+              <div>
+                <label class="field-label">Cena</label>
+                <input type="text" name="price" class="input" placeholder="149 zł" />
+              </div>
+              <div>
+                <label class="field-label">CTA</label>
+                <input type="text" name="endSlideText" class="input" placeholder="Zapisz na później" />
+              </div>
+            </div>
             <div class="form-row-2">
               <div>
                 <label class="field-label">Format</label>
@@ -185,7 +319,27 @@ function renderContentStudio(drafts) {
                 <input type="number" name="durationSec" min="4" max="60" value="12" class="input" />
               </div>
             </div>
-            <label class="field-label">Głos TTS</label>
+
+            <div class="grid-box">
+              <div class="row-between">
+                <span class="field-label">Siatka napisów (3×3)</span>
+                <div class="segmented">
+                  ${[
+                    ['title', 'T'],
+                    ['price', 'C'],
+                    ['cta', 'CTA']
+                  ]
+                    .map(
+                      ([slot, label]) =>
+                        `<button type="button" class="seg-btn ${studioGridSlot === slot ? 'is-active' : ''}" data-studio-slot="${slot}">${label}</button>`
+                    )
+                    .join('')}
+                </div>
+              </div>
+              <div data-studio-grid>${gridWidget.html}</div>
+            </div>
+
+            <label class="field-label">Głos lektora</label>
             <select name="voicePreset" class="input">${voiceOptions}</select>
             <label class="checks-row"><input type="checkbox" name="voiceover" checked /> Lektor PL</label>
             <button type="submit" class="btn btn-primary">Generuj pokaz slajdów</button>
@@ -194,12 +348,11 @@ function renderContentStudio(drafts) {
       </div>
     `,
     bind(root, state) {
-      const gridMount = root.querySelector('[data-studio-grid]');
-      if (gridMount) gridWidget.bind(gridMount);
+      root.querySelectorAll('[data-studio-grid]').forEach((mount) => gridWidget.bind(mount));
 
       root.querySelectorAll('[data-studio-slot]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          activeGridSlot = btn.dataset.studioSlot;
+          studioGridSlot = btn.dataset.studioSlot;
           render(store.getState());
         });
       });
@@ -210,8 +363,8 @@ function renderContentStudio(drafts) {
         const fd = new FormData(videoForm);
         fd.set('subtitles', String(Boolean(videoForm.querySelector('[name="subtitles"]')?.checked)));
         fd.set('voiceover', String(Boolean(videoForm.querySelector('[name="voiceover"]')?.checked)));
-        fd.set('musicUrl', state.drafts.musicUrl || '/assets/music/track-1.wav');
-        fd.set('endSlideLayout', JSON.stringify(state.drafts.endSlideLayout));
+        fd.set('musicUrl', state.drafts.musicUrl || DEFAULT_MUSIC[0].url);
+        fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
         try {
           setBanner('Wysyłanie wideo...');
           const session = await api.createVideoSession(fd);
@@ -231,7 +384,8 @@ function renderContentStudio(drafts) {
         fd.set('width', w || '1080');
         fd.set('height', h || '1350');
         fd.set('voiceover', String(Boolean(slideForm.querySelector('[name="voiceover"]')?.checked)));
-        fd.set('musicUrl', state.drafts.musicUrl || '/assets/music/track-1.wav');
+        fd.set('musicUrl', state.drafts.musicUrl || DEFAULT_MUSIC[0].url);
+        fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
         try {
           setBanner('Generowanie pokazu...');
           const session = await api.createSlideshowSession(fd);
@@ -339,11 +493,23 @@ function renderSessions(container, state) {
   const sessions = Array.isArray(db.sessions) ? db.sessions : [];
   const current = sessions.find((s) => s.id === selectedSessionId) || sessions[0] || null;
   const previewUrl = current?.variants?.shortsUrl || current?.videoUrl || '';
+  const draft = current ? getReviewDraft(current, drafts) : null;
+  const musicOptions = current?.musicOptions?.length ? current.musicOptions : DEFAULT_MUSIC;
+
+  const reviewGridWidget = draft
+    ? renderGrid3x3(draft.endSlideLayout, (row, col) => {
+        draft.endSlideLayout[reviewGridSlot] = { row, col };
+        store.setEndLayoutCell(reviewGridSlot, row, col);
+        render(store.getState());
+      })
+    : null;
+
+  const hashtagText = draft ? draft.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ') : '';
 
   container.innerHTML = `
     <section class="panel">
       <div class="card">
-        <h3>Sesje</h3>
+        <h3>Sesje do sprawdzenia</h3>
         <ul class="task-list">
           ${
             sessions.length
@@ -366,30 +532,104 @@ function renderSessions(container, state) {
       </div>
 
       ${
-        current
+        current && draft
           ? `
             <div class="card">
-              <h3>Edycja sesji</h3>
+              <div class="row-between">
+                <h3>Sprawdzenie i zatwierdzenie</h3>
+                <span class="status-pill status-${escapeHtml(current.status)}">${escapeHtml(STATUS_LABELS[current.status] || current.status)}</span>
+              </div>
+
               ${previewUrl ? `<video controls playsinline class="session-video" src="${escapeHtml(previewUrl)}"></video>` : ''}
-              <form data-edit-session-form>
+
+              <form class="creator-form" data-review-form>
                 <label class="field-label">Nagłówek</label>
-                <input type="text" name="headline" class="input" value="${escapeHtml(current.headline || current.title || '')}" />
-                <label class="field-label">Opis</label>
-                <input type="text" name="caption" class="input" value="${escapeHtml(current.caption || '')}" />
+                <input type="text" name="headline" class="input" value="${escapeHtml(draft.headline)}" />
+
+                <label class="field-label">Słowa kluczowe</label>
+                <input type="text" name="keywords" class="input" value="${escapeHtml(draft.keywords)}" />
+
                 <div class="form-row-2">
                   <div>
                     <label class="field-label">Cena</label>
-                    <input type="text" name="price" class="input" value="${escapeHtml(current.price || '')}" />
+                    <input type="text" name="price" class="input" value="${escapeHtml(draft.price)}" />
                   </div>
                   <div>
-                    <label class="field-label">Slajd (s)</label>
-                    <input type="number" name="endSlideSec" min="1" max="15" class="input" value="${Number(current.endSlideSec) || 4}" />
+                    <label class="field-label">CTA</label>
+                    <input type="text" name="endSlideText" class="input" value="${escapeHtml(draft.endSlideText)}" />
                   </div>
                 </div>
-                <label class="field-label">CTA</label>
-                <input type="text" name="endSlideText" class="input" value="${escapeHtml(current.endSlideText || '')}" />
+
+                <div class="form-row-2">
+                  <div>
+                    <label class="field-label">Głos lektora</label>
+                    <select name="voicePreset" class="input">
+                      ${Object.entries(voicesCache)
+                        .map(
+                          ([k, v]) =>
+                            `<option value="${escapeHtml(k)}" ${draft.voicePreset === k ? 'selected' : ''}>${escapeHtml(v.label || k)}</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label">Muzyka</label>
+                    <select name="musicUrl" class="input">
+                      ${musicOptions
+                        .map(
+                          (m) =>
+                            `<option value="${escapeHtml(m.url)}" ${draft.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label)}</option>`
+                        )
+                        .join('')}
+                    </select>
+                  </div>
+                </div>
+
+                <div class="grid-box">
+                  <div class="row-between">
+                    <span class="field-label">Układ ostatniego slajdu (3×3)</span>
+                    <div class="segmented">
+                      ${[
+                        ['title', 'T'],
+                        ['price', 'C'],
+                        ['cta', 'CTA']
+                      ]
+                        .map(
+                          ([slot, label]) =>
+                            `<button type="button" class="seg-btn ${reviewGridSlot === slot ? 'is-active' : ''}" data-review-slot="${slot}">${label}</button>`
+                        )
+                        .join('')}
+                    </div>
+                  </div>
+                  <div data-review-grid>${reviewGridWidget.html}</div>
+                </div>
+
+                <div class="grid-box">
+                  <div class="row-between">
+                    <span class="field-label">Opis posta (z kluczowymi słowami)</span>
+                    <button type="button" class="btn btn-sm" data-rewrite-caption>Przerób opis</button>
+                  </div>
+                  <textarea name="caption" rows="3" class="input" data-caption-input>${escapeHtml(draft.caption)}</textarea>
+                </div>
+
+                <div class="grid-box">
+                  <div class="row-between">
+                    <span class="field-label">Tagi do skopiowania</span>
+                    <button type="button" class="btn btn-sm" data-copy-tags>Kopiuj tagi</button>
+                  </div>
+                  <div class="tags-wrap">
+                    ${draft.tags
+                      .map(
+                        (t) =>
+                          `<button type="button" class="tag-chip" data-insert-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))}</button>`
+                      )
+                      .join('')}
+                  </div>
+                  <input type="text" class="input small-meta" readonly value="${escapeHtml(hashtagText)}" />
+                </div>
+
                 <div class="btn-row">
-                  <button type="button" class="btn btn-primary btn-sm" data-decision="approve">Akceptuj i kompiluj</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-decision="approve">Zatwierdź i kompiluj</button>
                   <button type="button" class="btn btn-ghost btn-sm" data-decision="rework">Poprawka</button>
                 </div>
               </form>
@@ -404,24 +644,85 @@ function renderSessions(container, state) {
     btn.addEventListener('click', () => store.setSession(btn.dataset.selectSession));
   });
 
-  if (current) {
-    const form = container.querySelector('[data-edit-session-form]');
+  if (current && draft) {
+    const form = container.querySelector('[data-review-form]');
+    const gridMount = container.querySelector('[data-review-grid]');
+    if (gridMount && reviewGridWidget) reviewGridWidget.bind(gridMount);
+
+    const syncFormToDraft = () => {
+      if (!form) return;
+      const fd = new FormData(form);
+      draft.headline = String(fd.get('headline') || '');
+      draft.keywords = String(fd.get('keywords') || '');
+      draft.price = String(fd.get('price') || '');
+      draft.endSlideText = String(fd.get('endSlideText') || '');
+      draft.voicePreset = String(fd.get('voicePreset') || draft.voicePreset);
+      draft.musicUrl = String(fd.get('musicUrl') || draft.musicUrl);
+      draft.caption = String(fd.get('caption') || '');
+    };
+
+    form?.addEventListener('change', syncFormToDraft);
+
+    container.querySelectorAll('[data-review-slot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        syncFormToDraft();
+        reviewGridSlot = btn.dataset.reviewSlot;
+        render(store.getState());
+      });
+    });
+
+    container.querySelector('[data-rewrite-caption]')?.addEventListener('click', () => {
+      syncFormToDraft();
+      draft.captionSeed += 1;
+      draft.caption = generateCaptionVariant(
+        draft.headline,
+        draft.keywords,
+        draft.price,
+        draft.endSlideText,
+        draft.captionSeed
+      );
+      const ta = container.querySelector('[data-caption-input]');
+      if (ta) ta.value = draft.caption;
+    });
+
+    container.querySelectorAll('[data-insert-tag]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        syncFormToDraft();
+        const tag = `#${chip.dataset.insertTag.replace(/\s+/g, '')}`;
+        draft.caption = draft.caption.includes(tag) ? draft.caption : `${draft.caption} ${tag}`.trim();
+        const ta = container.querySelector('[data-caption-input]');
+        if (ta) ta.value = draft.caption;
+      });
+    });
+
+    container.querySelector('[data-copy-tags]')?.addEventListener('click', () => {
+      copyToClipboard(hashtagText);
+    });
+
     container.querySelectorAll('[data-decision]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const fd = form ? new FormData(form) : null;
+        syncFormToDraft();
+        const suggestedTags = buildTags(current, draft);
         await api.submitSessionDecision(current.id, {
           decision: btn.dataset.decision,
-          headline: fd ? String(fd.get('headline') || '') : current.headline,
-          caption: fd ? String(fd.get('caption') || '') : current.caption,
-          price: fd ? String(fd.get('price') || '') : current.price,
-          endSlideSec: fd ? Number(fd.get('endSlideSec') || 4) : current.endSlideSec,
-          endSlideText: fd ? String(fd.get('endSlideText') || '') : current.endSlideText,
-          voicePreset: drafts.voicePreset,
-          musicUrl: drafts.musicUrl,
-          endSlideLayout: drafts.endSlideLayout
+          headline: draft.headline,
+          keywords: draft.keywords,
+          suggestedTags,
+          caption: draft.caption,
+          price: draft.price,
+          endSlideSec: draft.endSlideSec,
+          endSlideText: draft.endSlideText,
+          endSlideLayout: normalizeLayout(draft.endSlideLayout),
+          voicePreset: draft.voicePreset,
+          musicUrl: draft.musicUrl
+        });
+        store.updateDrafts({
+          voicePreset: draft.voicePreset,
+          musicUrl: draft.musicUrl,
+          endSlideLayout: normalizeLayout(draft.endSlideLayout)
         });
         store.setDb(await api.getState());
-        setBanner('Zapisano.');
+        setBanner(btn.dataset.decision === 'approve' ? 'Wysłano do kompilacji.' : 'Odesłano do poprawy.');
       });
     });
   }
