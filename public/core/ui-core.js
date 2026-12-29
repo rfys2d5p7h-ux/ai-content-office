@@ -1,4 +1,4 @@
-const STORAGE_KEY = 'studiopro_pl_state_v1';
+const STORAGE_KEY = 'studiopro_pl_state_v2';
 
 const DEFAULT_END_LAYOUT = {
   title: { row: 0, col: 1 },
@@ -19,7 +19,7 @@ export const STATUS_LABELS = {
 
 export function createInitialState() {
   return {
-    activeTab: 'dashboard',
+    activeTab: 'dashboard', // 'dashboard' | 'tasks' | 'departments' | 'sessions' | 'settings'
     selectedDepartmentId: 'content',
     selectedSessionId: null,
     connected: false,
@@ -40,7 +40,11 @@ export function createInitialState() {
       voicePreset: 'pl_female',
       musicUrl: '/assets/music/track-1.wav',
       searchQuery: '',
-      taskFilter: 'all'
+      taskFilter: 'all',
+      humanTasks: [
+        { id: 'ht-1', title: 'Przygotować raport do banku', assignee: '', status: 'todo' },
+        { id: 'ht-2', title: 'Sprawdzić faktury u księgowej', assignee: '', status: 'doing' }
+      ]
     }
   };
 }
@@ -60,49 +64,8 @@ export function persistDrafts(drafts) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
   } catch {
-    // Ignore Safari private-mode storage errors
+    // Safari private mode fallback
   }
-}
-
-export function formatWorkerLabel(worker, departments = []) {
-  const deptName =
-    departments.find((d) => d.id === worker?.departmentId)?.name || 'Dział';
-  const raw = String(worker?.name || '').trim();
-  const rolePart = raw.includes('•')
-    ? raw.split('•').slice(1).join('•').trim()
-    : raw.replace(/^[A-Za-zÀ-ž]+\s*\(([^)]+)\)/, '$1').trim();
-  return rolePart ? `${deptName} • ${rolePart}` : deptName;
-}
-
-export function getTasksQueue(db = {}) {
-  const workers = Array.isArray(db.workers) ? db.workers : [];
-  const departments = Array.isArray(db.departments) ? db.departments : [];
-  const sessions = Array.isArray(db.sessions) ? db.sessions : [];
-
-  const workerTasks = workers.map((w) => ({
-    id: `worker-${w.id}`,
-    kind: 'worker',
-    departmentId: w.departmentId,
-    title: formatWorkerLabel(w, departments),
-    status: w.status || 'idle',
-    progress: Number(w.progress) || 0,
-    log: w.lastLog || 'Gotowe'
-  }));
-
-  const sessionTasks = sessions
-    .filter((s) => s.status !== 'published')
-    .map((s) => ({
-      id: `session-${s.id}`,
-      kind: 'session',
-      sessionId: s.id,
-      departmentId: s.departmentId || 'content',
-      title: s.headline || s.title || 'Sesja',
-      status: s.status || 'processing',
-      progress: s.status === 'pending_approval' ? 80 : s.status === 'compiling' ? 90 : 35,
-      log: STATUS_LABELS[s.status] || s.status
-    }));
-
-  return { workerTasks, sessionTasks };
 }
 
 export function escapeHtml(value) {
@@ -139,13 +102,16 @@ export function renderGrid3x3(layout = DEFAULT_END_LAYOUT, onSelect) {
 
   const html = `<div class="grid-3x3" role="group" aria-label="Siatka 3x3 slajdu końcowego">${cells.join('')}</div>`;
   if (typeof onSelect === 'function') {
-    return { html, bind(container) {
-      container.querySelectorAll('.grid-3x3-cell').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          onSelect(Number(btn.dataset.row), Number(btn.dataset.col));
+    return {
+      html,
+      bind(container) {
+        container.querySelectorAll('.grid-3x3-cell').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            onSelect(Number(btn.dataset.row), Number(btn.dataset.col));
+          });
         });
-      });
-    }};
+      }
+    };
   }
   return html;
 }
@@ -159,7 +125,10 @@ export function createStore(onChange) {
     endSlideLayout: {
       ...DEFAULT_END_LAYOUT,
       ...(persisted.endSlideLayout || {})
-    }
+    },
+    humanTasks: Array.isArray(persisted.humanTasks)
+      ? persisted.humanTasks
+      : state.drafts.humanTasks
   };
 
   const listeners = new Set(onChange ? [onChange] : []);
@@ -204,10 +173,7 @@ export function createStore(onChange) {
       notify();
     },
     updateDrafts(patch) {
-      state.drafts = {
-        ...state.drafts,
-        ...(patch || {})
-      };
+      state.drafts = { ...state.drafts, ...(patch || {}) };
       notify();
     },
     setEndLayoutCell(slot, row, col) {
@@ -219,6 +185,31 @@ export function createStore(onChange) {
           col: Math.max(0, Math.min(2, Number(col) || 0))
         }
       };
+      notify();
+    },
+    addHumanTask(title, assignee = '') {
+      const clean = String(title || '').trim();
+      if (!clean) return;
+      state.drafts.humanTasks = [
+        {
+          id: `ht-${Date.now()}`,
+          title: clean,
+          assignee: String(assignee || '').trim(),
+          status: 'todo'
+        },
+        ...(state.drafts.humanTasks || [])
+      ];
+      notify();
+    },
+    moveHumanTask(id, status) {
+      if (!['todo', 'doing', 'done'].includes(status)) return;
+      state.drafts.humanTasks = (state.drafts.humanTasks || []).map((t) =>
+        t.id === id ? { ...t, status } : t
+      );
+      notify();
+    },
+    removeHumanTask(id) {
+      state.drafts.humanTasks = (state.drafts.humanTasks || []).filter((t) => t.id !== id);
       notify();
     }
   };
