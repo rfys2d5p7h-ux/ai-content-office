@@ -7,6 +7,7 @@ module.exports = async function run(ctx) {
     caption,
     voiceoverText,
     voiceover,
+    voicePreset = 'pl_female',
     transition = 'fade',
     width = 1080,
     height = 1350,
@@ -93,7 +94,11 @@ module.exports = async function run(ctx) {
   if (voiceover) {
     const voicePath = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-voice.wav`);
     try {
-      await ctx.tools.synthesizeSpeech(voiceoverText || slides.map((s) => s.text).join('. '), voicePath);
+      await ctx.tools.synthesizeSpeech(
+        voiceoverText || slides.map((s) => s.text).join('. '),
+        voicePath,
+        voicePreset
+      );
       if (ctx.tools.fs.existsSync(voicePath)) audioInput = voicePath;
     } catch {}
   }
