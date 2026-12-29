@@ -16,6 +16,14 @@ const VOICE_PRESETS = {
   en_clear: { label: 'English (neutral)', voice: 'en-us', speed: '165' }
 };
 
+function sanitizeSpeechText(raw) {
+  return String(raw || '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 500);
+}
+
 function createMediaService(rootDir) {
   const dirs = {
     root: rootDir,
@@ -41,33 +49,35 @@ function createMediaService(rootDir) {
     });
   }
 
-  async function ensureDefaultMusic() {
-    const existing = fs
+  function listMusicFiles() {
+    if (!fs.existsSync(dirs.musicDir)) return [];
+    return fs
       .readdirSync(dirs.musicDir)
-      .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
-    if (existing.length) return;
+      .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f))
+      .sort((a, b) => a.localeCompare(b));
+  }
+
+  async function ensureDefaultMusic() {
+    if (listMusicFiles().length) return;
 
     for (const track of FREE_MUSIC_TRACKS) {
       const out = path.join(dirs.musicDir, track.file);
+      if (fs.existsSync(out)) continue;
       await execCmd('ffmpeg', [
         '-y',
         '-f',
         'lavfi',
         '-i',
-        `sine=frequency=${track.freq}:duration=10`,
+        `sine=frequency=${track.freq}:duration=12`,
         '-af',
-        'volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st=8:d=2',
+        'volume=0.07,afade=t=in:st=0:d=1.2,afade=t=out:st=9.5:d=2.5',
         out
       ]).catch(() => {});
     }
   }
 
   function getMusicOptions() {
-    const existing = fs
-      .readdirSync(dirs.musicDir)
-      .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f))
-      .slice(0, 3);
-
+    const existing = listMusicFiles().slice(0, 3);
     if (!existing.length) {
       return FREE_MUSIC_TRACKS.map((t) => ({
         id: t.id,
@@ -90,11 +100,14 @@ function createMediaService(rootDir) {
   }
 
   async function synthesizeSpeech(text, outWavPath, voiceKey = 'pl_female') {
-    const clean = String(text || '').slice(0, 500);
+    const clean = sanitizeSpeechText(text) || 'Nowa kampania reklamowa';
     const piperBin = process.env.PIPER_BIN || 'piper';
-    const piperModel = process.env.PIPER_PL_MODEL || process.env.PIPER_MODEL;
+    const piperModel =
+      process.env.PIPER_PL_MODEL ||
+      process.env.PIPER_MODEL ||
+      path.join(dirs.voicesDir, 'pl_PL.onnx');
 
-    if (voiceKey === 'pl_piper' && piperModel && fs.existsSync(piperModel)) {
+    if (voiceKey === 'pl_piper' && fs.existsSync(piperModel)) {
       try {
         await new Promise((resolve, reject) => {
           const proc = execFile(
@@ -108,9 +121,9 @@ function createMediaService(rootDir) {
           proc.stdin.write(clean);
           proc.stdin.end();
         });
-        return;
+        if (fs.existsSync(outWavPath) && fs.statSync(outWavPath).size > 0) return;
       } catch {
-        // Fallback to espeak-ng when Piper binary/model is unavailable
+        // Fallback to espeak-ng when Piper is not installed in container
       }
     }
 
