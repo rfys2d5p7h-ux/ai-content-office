@@ -4,118 +4,50 @@ const WebSocket = require('ws');
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
-const { execFile } = require('child_process');
 const { v4: uuidv4 } = require('uuid');
+const { createMediaService, VOICE_PRESETS } = require('./media');
+
+const media = createMediaService(__dirname);
+const { dirs, tools, ensureDefaultMusic, getMusicOptions, pickRandomMusic, synthesizeSpeech } = media;
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 
-const ROOT = __dirname;
-const UPLOADS_DIR = path.join(ROOT, 'uploads');
-const OUTPUTS_DIR = path.join(ROOT, 'outputs');
-const DATA_DIR = path.join(ROOT, 'data');
-const MUSIC_DIR = path.join(ROOT, 'assets', 'music');
-const SCRIPTS_DIR = path.join(ROOT, 'workers-scripts');
-const DB_FILE = path.join(DATA_DIR, 'db.json');
-
-[UPLOADS_DIR, OUTPUTS_DIR, DATA_DIR, MUSIC_DIR, SCRIPTS_DIR].forEach((d) =>
-  fs.mkdirSync(d, { recursive: true })
-);
-
-app.use('/uploads', express.static(UPLOADS_DIR));
-app.use('/outputs', express.static(OUTPUTS_DIR));
-app.use('/assets', express.static(path.join(ROOT, 'assets')));
-app.use(express.static(path.join(ROOT, 'public')));
+app.use('/uploads', express.static(dirs.uploadsDir));
+app.use('/outputs', express.static(dirs.outputsDir));
+app.use('/assets', express.static(path.join(dirs.root, 'assets')));
+app.use(express.static(path.join(dirs.root, 'public')));
 
 const upload = multer({
   storage: multer.diskStorage({
-    destination: (_, __, cb) => cb(null, UPLOADS_DIR),
+    destination: (_, __, cb) => cb(null, dirs.uploadsDir),
     filename: (_, file, cb) =>
       cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
   })
 });
 
-const VOICE_PRESETS = {
-  ru_female: { label: 'Русский (мягкий)', voice: 'ru+f3', speed: '165' },
-  ru_male: { label: 'Русский (низкий)', voice: 'ru+m3', speed: '155' },
-  ru_fast: { label: 'Русский (динамичный)', voice: 'ru+f2', speed: '190' },
-  en_clear: { label: 'English (neutral)', voice: 'en-us', speed: '170' }
+const DEFAULT_END_LAYOUT = {
+  title: { row: 0, col: 1 },
+  price: { row: 1, col: 1 },
+  cta: { row: 2, col: 1 }
 };
-
-function pickRandomMusic() {
-  const files = fs
-    .readdirSync(MUSIC_DIR)
-    .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
-  if (!files.length) return null;
-  return `/assets/music/${files[Math.floor(Math.random() * files.length)]}`;
-}
-
-function execCmd(cmd, args) {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, (err, stdout, stderr) => {
-      if (err) reject(new Error(stderr || err.message));
-      else resolve(stdout);
-    });
-  });
-}
-
-async function synthesizeSpeech(text, outWavPath, voiceKey = 'ru_female') {
-  const clean = String(text || '').slice(0, 500);
-  const piperModel = process.env.PIPER_MODEL;
-  if (voiceKey === 'piper' && piperModel && fs.existsSync(piperModel)) {
-    return new Promise((resolve, reject) => {
-      const proc = execFile(
-        'piper',
-        ['--model', piperModel, '--output_file', outWavPath],
-        (err, _, stderr) => {
-          if (err) reject(new Error(stderr || err.message));
-          else resolve();
-        }
-      );
-      proc.stdin.write(clean);
-      proc.stdin.end();
-    });
-  }
-  const preset = VOICE_PRESETS[voiceKey] || VOICE_PRESETS.ru_female;
-  await execCmd('espeak-ng', ['-v', preset.voice, '-s', preset.speed, '-w', outWavPath, clean]);
-}
-
-async function ensureDefaultMusic() {
-  const existing = fs
-    .readdirSync(MUSIC_DIR)
-    .filter((f) => /\.(mp3|wav|m4a|ogg)$/i.test(f));
-  if (existing.length) return;
-  const presets = [
-    { name: 'track-1.wav', freq: 220 },
-    { name: 'track-2.wav', freq: 293.66 },
-    { name: 'track-3.wav', freq: 329.63 }
-  ];
-  for (const p of presets) {
-    const out = path.join(MUSIC_DIR, p.name);
-    await execCmd('ffmpeg', [
-      '-y', '-f', 'lavfi', '-i', `sine=frequency=${p.freq}:duration=8`,
-      '-af', 'volume=0.08,afade=t=in:st=0:d=1,afade=t=out:st=6.5:d=1.5',
-      out
-    ]).catch(() => {});
-  }
-}
 
 const DEFAULT_DB = {
   departments: [
-    { id: 'content', name: 'Создание контента', color: '#3b82f6' },
-    { id: 'marketing', name: 'Маркетинг', color: '#f59e0b' },
-    { id: 'analytics', name: 'Аналитика', color: '#8b5cf6' },
-    { id: 'accounting', name: 'Учёт', color: '#10b981' }
+    { id: 'content', name: 'Tworzenie treści', color: '#3b82f6' },
+    { id: 'marketing', name: 'Marketing', color: '#f59e0b' },
+    { id: 'analytics', name: 'Analityka', color: '#8b5cf6' },
+    { id: 'accounting', name: 'Księgowość', color: '#10b981' }
   ],
   workers: [
-    { id: 'w-copy', name: 'Мария (Тексты)', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Готова', lastReport: null },
-    { id: 'w-video', name: 'Алекс (Видео)', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Готов', lastReport: null },
-    { id: 'w-slide', name: 'Никита (Слайдшоу/GIF)', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Готов', lastReport: null },
-    { id: 'w-content-ana', name: 'Аналитик отдела', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Сводка по отделу', lastReport: null },
-    { id: 'w-mkt', name: 'Макс (Кампании)', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Готов', lastReport: null },
-    { id: 'w-ana', name: 'Ольга (Сквозная)', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Готова', lastReport: null },
-    { id: 'w-acc', name: 'Елена (Учёт)', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Готова', lastReport: null },
-    { id: 'w-custom', name: 'Универсальный', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Любые задачи', lastReport: null }
+    { id: 'w-copy', name: 'Maria (Teksty)', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
+    { id: 'w-video', name: 'Aleks (Wideo)', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
+    { id: 'w-slide', name: 'Nikita (Pokaz slajdów/GIF)', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
+    { id: 'w-content-ana', name: 'Analityk działu', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
+    { id: 'w-mkt', name: 'Maks (Kampanie)', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
+    { id: 'w-ana', name: 'Olga (Analityka)', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
+    { id: 'w-acc', name: 'Elena (Księgowość)', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
+    { id: 'w-custom', name: 'Uniwersalny', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
   ],
   integrations: {
     googleAds: { connected: false, accountId: '', updatedAt: null },
@@ -128,13 +60,15 @@ const DEFAULT_DB = {
 };
 
 function loadDb() {
-  if (process.env.RESET_DB === '1' || !fs.existsSync(DB_FILE)) {
-    fs.writeFileSync(DB_FILE, JSON.stringify(DEFAULT_DB, null, 2));
+  if (process.env.RESET_DB === '1' || !fs.existsSync(dirs.dbFile)) {
+    fs.writeFileSync(dirs.dbFile, JSON.stringify(DEFAULT_DB, null, 2));
     return structuredClone(DEFAULT_DB);
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
-    parsed.workers?.forEach((w) => { if (w.status === 'working') w.status = 'idle'; });
+    const parsed = JSON.parse(fs.readFileSync(dirs.dbFile, 'utf8'));
+    parsed.workers?.forEach((w) => {
+      if (w.status === 'working') w.status = 'idle';
+    });
     parsed.integrations = parsed.integrations || structuredClone(DEFAULT_DB.integrations);
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
     parsed.errorLogs = Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [];
@@ -151,9 +85,11 @@ const server = http.createServer(app);
 const wss = new WebSocket.Server({ server });
 
 function broadcast() {
-  fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+  fs.writeFileSync(dirs.dbFile, JSON.stringify(db, null, 2));
   const msg = JSON.stringify({ type: 'state', data: db });
-  wss.clients.forEach((c) => { if (c.readyState === WebSocket.OPEN) c.send(msg); });
+  wss.clients.forEach((c) => {
+    if (c.readyState === WebSocket.OPEN) c.send(msg);
+  });
 }
 
 function pushActivity(departmentName, message) {
@@ -171,31 +107,21 @@ function pushError(source, message, details = '') {
     id: uuidv4(),
     at: new Date().toISOString(),
     source,
-    message: String(message || 'Неизвестная ошибка'),
+    message: String(message || 'Nieznany błąd'),
     details: String(details || '').slice(0, 2000)
   });
   db.errorLogs = db.errorLogs.slice(0, 80);
 }
 
-const tools = {
-  fs,
-  path,
-  root: ROOT,
-  uploadsDir: UPLOADS_DIR,
-  outputsDir: OUTPUTS_DIR,
-  execFFmpeg: (args) => execCmd('ffmpeg', args),
-  synthesizeSpeech
-};
-
 async function runWorker(worker, payload = {}) {
   const dept = db.departments.find((d) => d.id === worker.departmentId);
-  const deptName = dept?.name || 'Отдел';
-  const taskTitle = payload.headline || payload.title || 'Задача';
+  const deptName = dept?.name || 'Dział';
+  const taskTitle = payload.headline || payload.title || 'Zadanie';
 
   worker.status = 'working';
   worker.progress = 15;
   worker.lastLog = taskTitle;
-  pushActivity(deptName, `${deptName} обрабатывает «${taskTitle}» (${worker.name})`);
+  pushActivity(deptName, `${deptName} przetwarza «${taskTitle}» (${worker.name})`);
   broadcast();
 
   const ctx = {
@@ -213,25 +139,25 @@ async function runWorker(worker, payload = {}) {
   };
 
   try {
-    const scriptPath = path.join(SCRIPTS_DIR, worker.scriptFile);
+    const scriptPath = path.join(dirs.scriptsDir, worker.scriptFile);
     delete require.cache[require.resolve(scriptPath)];
     const fn = require(scriptPath);
     const result = await fn(ctx);
 
     worker.status = 'idle';
     worker.progress = 100;
-    worker.lastLog = result?.summary || 'Готово';
+    worker.lastLog = result?.summary || 'Gotowe';
     const report = { id: uuidv4(), at: new Date().toISOString(), workerName: worker.name, ...result };
     worker.lastReport = report;
     db.departmentReports[worker.departmentId] = report;
-    pushActivity(deptName, `${worker.name} завершил: ${worker.lastLog}`);
+    pushActivity(deptName, `${worker.name} zakończył: ${worker.lastLog}`);
     broadcast();
     return result;
   } catch (e) {
     worker.status = 'error';
     worker.lastLog = e.message;
     pushError(`${deptName} / ${worker.name}`, e.message, e.stack || '');
-    pushActivity(deptName, `Ошибка у ${worker.name}: ${e.message}`);
+    pushActivity(deptName, `Błąd (${worker.name}): ${e.message}`);
     broadcast();
     throw e;
   }
@@ -240,15 +166,17 @@ async function runWorker(worker, payload = {}) {
 async function refreshContentAnalytics() {
   const anaWorker = db.workers.find((w) => w.id === 'w-content-ana');
   if (!anaWorker) return;
-  const posts = db.sessions.filter((s) => s.departmentId === 'content').map((s) => ({
-    id: s.id,
-    title: s.headline || s.title,
-    mode: s.mode,
-    status: s.status,
-    views: Number(s.metrics?.views) || 0,
-    likes: Number(s.metrics?.likes) || 0
-  }));
-  await runWorker(anaWorker, { scopeDepartmentId: 'content', posts });
+  const posts = db.sessions
+    .filter((s) => s.departmentId === 'content')
+    .map((s) => ({
+      id: s.id,
+      title: s.headline || s.title,
+      mode: s.mode,
+      status: s.status,
+      views: Number(s.metrics?.views) || 0,
+      likes: Number(s.metrics?.likes) || 0
+    }));
+  await runWorker(anaWorker, { scopeDepartmentId: 'content', posts }).catch(() => {});
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
@@ -256,34 +184,30 @@ app.get('/api/state', (_, res) => res.json(db));
 app.get('/api/voices', (_, res) => res.json(VOICE_PRESETS));
 
 app.post('/api/integrations/:provider/connect', (req, res) => {
-  const provider = req.params.provider;
+  const { provider } = req.params;
   if (!['googleAds', 'meta'].includes(provider)) {
-    return res.status(400).json({ error: 'Неизвестный сервис' });
+    return res.status(400).json({ error: 'Nieznany dostawca' });
   }
   const accountId = String(req.body?.accountId || '').trim();
   const apiKey = String(req.body?.apiKey || '').trim();
   if (!accountId || !apiKey) {
-    pushError('Маркетинг', `Не удалось подключить ${provider}: не указан ID или API-ключ`);
+    pushError('Marketing', `Brak ID lub klucza API dla ${provider}`);
     broadcast();
-    return res.status(400).json({ error: 'Укажите ID аккаунта и API-ключ/токен' });
+    return res.status(400).json({ error: 'Podaj ID konta i klucz API' });
   }
-  db.integrations[provider] = {
-    connected: true,
-    accountId,
-    updatedAt: new Date().toISOString()
-  };
-  pushActivity('Маркетинг', `Подключён ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
+  db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
+  pushActivity('Marketing', `Połączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
   broadcast();
   res.json(db.integrations[provider]);
 });
 
 app.post('/api/integrations/:provider/disconnect', (req, res) => {
-  const provider = req.params.provider;
+  const { provider } = req.params;
   if (!['googleAds', 'meta'].includes(provider)) {
-    return res.status(400).json({ error: 'Неизвестный сервис' });
+    return res.status(400).json({ error: 'Nieznany dostawca' });
   }
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
-  pushActivity('Маркетинг', `Отключён ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
+  pushActivity('Marketing', `Rozłączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -291,8 +215,8 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
 app.post('/api/tts', async (req, res) => {
   try {
     const file = `tts-${Date.now()}.wav`;
-    const full = path.join(OUTPUTS_DIR, file);
-    await synthesizeSpeech(req.body?.text || 'Проверка озвучки', full, req.body?.voice || 'ru_female');
+    const full = path.join(dirs.outputsDir, file);
+    await synthesizeSpeech(req.body?.text || 'Podgląd lektora', full, req.body?.voice || 'pl_female');
     res.json({ url: `/outputs/${file}` });
   } catch (e) {
     pushError('TTS', e.message, e.stack || '');
@@ -309,9 +233,11 @@ app.post(
   ]),
   async (req, res) => {
     const videoFile = req.files?.video?.[0];
-    if (!videoFile) return res.status(400).json({ error: 'Нет видео' });
+    if (!videoFile) return res.status(400).json({ error: 'Brak pliku wideo' });
+
     const endSlideFile = req.files?.endSlide?.[0] || null;
     const videoUrl = `/uploads/${videoFile.filename}`;
+    const musicOptions = getMusicOptions();
 
     const session = {
       id: uuidv4(),
@@ -327,17 +253,20 @@ app.post(
       endSlideUrl: endSlideFile ? `/uploads/${endSlideFile.filename}` : null,
       endSlideSec: Math.max(1, Math.min(15, Number(req.body.endSlideSec) || 4)),
       endSlideText: req.body.endSlideText || '',
+      endSlideLayout: structuredClone(DEFAULT_END_LAYOUT),
+      musicOptions,
+      musicUrl: musicOptions[0]?.url || pickRandomMusic(),
       variants: { shortsUrl: videoUrl, reelsUrl: videoUrl },
       subtitles: req.body.subtitles === 'true',
       voiceover: req.body.voiceover === 'true',
-      voicePreset: req.body.voicePreset || 'ru_female',
+      voicePreset: req.body.voicePreset || 'pl_female',
       metrics: { views: 0, likes: 0 },
       status: 'processing',
       createdAt: new Date().toISOString()
     };
 
     db.sessions.unshift(session);
-    pushActivity('Создание контента', `Запущено видео «${session.headline}»`);
+    pushActivity('Tworzenie treści', `Uruchomiono wideo «${session.headline}»`);
     broadcast();
     res.json(session);
 
@@ -357,31 +286,35 @@ app.post(
 
 app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res) => {
   const files = req.files || [];
-  if (!files.length) return res.status(400).json({ error: 'Нужны фото' });
+  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjęcia' });
 
   const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
+  const musicOptions = getMusicOptions();
+
   const session = {
     id: uuidv4(),
     departmentId: 'content',
     mode: 'slideshow',
-    title: req.body.title || 'Слайдшоу',
-    headline: req.body.title || 'Слайдшоу',
+    title: req.body.title || 'Pokaz slajdów',
+    headline: req.body.title || 'Pokaz slajdów',
     keywords: req.body.keywords || '',
     width: Number(req.body.width) || 1080,
     height: Number(req.body.height) || 1350,
     durationSec: Number(req.body.durationSec) || 12,
     slidesCount: photos.length,
     voiceover: req.body.voiceover === 'true',
-    voicePreset: req.body.voicePreset || 'ru_female',
+    voicePreset: req.body.voicePreset || 'pl_female',
     transition: 'fade',
     photos,
-    musicUrl: pickRandomMusic(),
+    musicOptions,
+    musicUrl: musicOptions[0]?.url || pickRandomMusic(),
     metrics: { views: 0, likes: 0 },
     status: 'processing',
     createdAt: new Date().toISOString()
   };
+
   db.sessions.unshift(session);
-  pushActivity('Создание контента', `Запущено слайдшоу «${session.headline}»`);
+  pushActivity('Tworzenie treści', `Uruchomiono pokaz slajdów «${session.headline}»`);
   broadcast();
   res.json(session);
 
@@ -400,7 +333,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
 
 app.post('/api/sessions/:id/metrics', async (req, res) => {
   const s = db.sessions.find((x) => x.id === req.params.id);
-  if (!s) return res.status(404).json({ error: 'Не найдено' });
+  if (!s) return res.status(404).json({ error: 'Nie znaleziono' });
   s.metrics = { views: Number(req.body.views) || 0, likes: Number(req.body.likes) || 0 };
   await refreshContentAnalytics();
   broadcast();
@@ -409,7 +342,7 @@ app.post('/api/sessions/:id/metrics', async (req, res) => {
 
 app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
-  if (!session) return res.status(404).json({ error: 'Не найдено' });
+  if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
 
   const {
     decision,
@@ -421,9 +354,11 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     slideTexts,
     transition,
     voicePreset,
+    musicUrl,
     price,
     endSlideSec,
     endSlideText,
+    endSlideLayout,
     publishAt
   } = req.body;
 
@@ -435,20 +370,22 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
   if (typeof transition === 'string') session.transition = transition;
   if (typeof voicePreset === 'string') session.voicePreset = voicePreset;
+  if (typeof musicUrl === 'string') session.musicUrl = musicUrl;
   if (typeof price === 'string') session.price = price;
   if (endSlideSec !== undefined) session.endSlideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
   if (typeof endSlideText === 'string') session.endSlideText = endSlideText;
+  if (endSlideLayout && typeof endSlideLayout === 'object') session.endSlideLayout = endSlideLayout;
   if (typeof publishAt === 'string') session.publishAt = publishAt;
 
   if (decision === 'rework') {
     session.status = 'rework';
-    pushActivity('Утверждения', `Сессия «${session.headline}» отправлена на доработку`);
+    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
     broadcast();
     return res.json(session);
   }
 
   session.status = 'compiling';
-  pushActivity('Утверждения', `Утверждена «${session.headline}», собираю финальный вариант`);
+  pushActivity('Akceptacje', `Zaakceptowano «${session.headline}», trwa kompilacja`);
   broadcast();
   res.json(session);
 
@@ -482,11 +419,12 @@ app.post('/api/tasks/custom', async (req, res) => {
   const worker =
     db.workers.find((w) => w.id === req.body.workerId) ||
     db.workers.find((w) => w.id === 'w-custom');
-  if (!worker) return res.status(404).json({ error: 'Воркер не найден' });
+  if (!worker) return res.status(404).json({ error: 'Brak pracownika' });
   res.json({ ok: true });
-  await runWorker(worker, { title: req.body.title || 'Задача', note: req.body.note || '' }).catch(() => {});
+  await runWorker(worker, { title: req.body.title || 'Zadanie', note: req.body.note || '' }).catch(() => {});
 });
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
+
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`AI Content Office v3 ready on port ${PORT}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`AI Content Office ready on port ${PORT}`));
