@@ -142,6 +142,7 @@ export function createInitialState() {
       searchQuery: '',
       taskFilter: 'all',
       reviewDrafts: {},
+      clientErrorLogs: [],
       humanTasks: [
         { id: 'ht-1', title: 'Przygotować raport do banku', assignee: '', status: 'todo' },
         { id: 'ht-2', title: 'Sprawdzić faktury u księgowej', assignee: '', status: 'doing' }
@@ -173,6 +174,7 @@ export function createStore(onChange) {
     ...persisted,
     endSlideLayout: normalizeLayout(persisted.endSlideLayout),
     reviewDrafts: persisted.reviewDrafts && typeof persisted.reviewDrafts === 'object' ? persisted.reviewDrafts : {},
+    clientErrorLogs: Array.isArray(persisted.clientErrorLogs) ? persisted.clientErrorLogs : [],
     humanTasks: Array.isArray(persisted.humanTasks) ? persisted.humanTasks : state.drafts.humanTasks
   };
   const listeners = new Set(onChange ? [onChange] : []);
@@ -213,6 +215,21 @@ export function createStore(onChange) {
       } else {
         notify();
       }
+    },
+    pushClientError(source, message, details = '') {
+      const entry = {
+        id: `err-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        at: new Date().toISOString(),
+        source: String(source || 'UI'),
+        message: String(message || 'Nieznany błąd'),
+        details: String(details || '').slice(0, 1500)
+      };
+      state.drafts.clientErrorLogs = [entry, ...(state.drafts.clientErrorLogs || [])].slice(0, 120);
+      notify(true);
+    },
+    clearClientErrors() {
+      state.drafts.clientErrorLogs = [];
+      notify();
     },
     addHumanTask(title, assignee = '') {
       const clean = String(title || '').trim();
