@@ -41,6 +41,7 @@ module.exports = async function run(ctx) {
   const hasFont = ctx.tools.fs.existsSync(fontFile);
   const esc = (p) =>
     String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  const escConcat = (p) => String(p).replace(/'/g, "'\\''");
   const writeTxt = (tag, text) => {
     const p = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${tag}.txt`);
     ctx.tools.fs.writeFileSync(p, String(text || '').slice(0, 180), 'utf8');
@@ -222,7 +223,11 @@ module.exports = async function run(ctx) {
       ctx.tools.outputsDir,
       `${base}-${stamp}-${w}x${h}.txt`
     );
-    ctx.tools.fs.writeFileSync(listPath, `file '${mainFile}'\nfile '${endClip}'\n`, 'utf8');
+    ctx.tools.fs.writeFileSync(
+      listPath,
+      `file '${escConcat(mainFile)}'\nfile '${escConcat(endClip)}'\n`,
+      'utf8'
+    );
 
     await ctx.tools.execFFmpeg([
       '-y',
