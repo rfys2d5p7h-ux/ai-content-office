@@ -34,20 +34,20 @@ const DEFAULT_END_LAYOUT = {
 
 const DEFAULT_DB = {
   departments: [
-    { id: 'content', name: 'Tworzenie treści', color: '#3b82f6' },
+    { id: 'content', name: 'Tworzenie treści', color: '#7c3aed' },
     { id: 'marketing', name: 'Marketing', color: '#f59e0b' },
-    { id: 'analytics', name: 'Analityka', color: '#8b5cf6' },
+    { id: 'analytics', name: 'Analityka', color: '#3b82f6' },
     { id: 'accounting', name: 'Księgowość', color: '#10b981' }
   ],
   workers: [
-    { id: 'w-copy', name: 'Maria (Teksty)', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
-    { id: 'w-video', name: 'Aleks (Wideo)', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
-    { id: 'w-slide', name: 'Nikita (Pokaz slajdów/GIF)', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
-    { id: 'w-content-ana', name: 'Analityk działu', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
-    { id: 'w-mkt', name: 'Maks (Kampanie)', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowy', lastReport: null },
-    { id: 'w-ana', name: 'Olga (Analityka)', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
-    { id: 'w-acc', name: 'Elena (Księgowość)', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowa', lastReport: null },
-    { id: 'w-custom', name: 'Uniwersalny', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
+    { id: 'w-copy', name: 'Tworzenie treści • Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-video', name: 'Tworzenie treści • Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-slide', name: 'Tworzenie treści • Pokaz slajdów', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-content-ana', name: 'Tworzenie treści • Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
+    { id: 'w-mkt', name: 'Marketing • Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-ana', name: 'Analityka • Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-acc', name: 'Księgowość • Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-custom', name: 'Księgowość • Zadania własne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
   ],
   integrations: {
     googleAds: { connected: false, accountId: '', updatedAt: null },
@@ -68,6 +68,10 @@ function loadDb() {
     const parsed = JSON.parse(fs.readFileSync(dirs.dbFile, 'utf8'));
     parsed.workers?.forEach((w) => {
       if (w.status === 'working') w.status = 'idle';
+      const deptName = parsed.departments?.find((d) => d.id === w.departmentId)?.name;
+      if (deptName && w.name) {
+        w.name = w.name.replace(/^[A-Za-zÀ-ž]+\s*\(([^)]+)\)/, `${deptName} • $1`);
+      }
     });
     parsed.integrations = parsed.integrations || structuredClone(DEFAULT_DB.integrations);
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
@@ -121,7 +125,7 @@ async function runWorker(worker, payload = {}) {
   worker.status = 'working';
   worker.progress = 15;
   worker.lastLog = taskTitle;
-  pushActivity(deptName, `${deptName} przetwarza «${taskTitle}» (${worker.name})`);
+  pushActivity(deptName, `${deptName}: przetwarzanie «${taskTitle}»`);
   broadcast();
 
   const ctx = {
@@ -129,7 +133,7 @@ async function runWorker(worker, payload = {}) {
     tools,
     log: (m) => {
       worker.lastLog = String(m);
-      pushActivity(deptName, `${worker.name}: ${m}`);
+      pushActivity(deptName, `${deptName}: ${m}`);
       broadcast();
     },
     progress: (p) => {
@@ -147,17 +151,17 @@ async function runWorker(worker, payload = {}) {
     worker.status = 'idle';
     worker.progress = 100;
     worker.lastLog = result?.summary || 'Gotowe';
-    const report = { id: uuidv4(), at: new Date().toISOString(), workerName: worker.name, ...result };
+    const report = { id: uuidv4(), at: new Date().toISOString(), departmentName: deptName, ...result };
     worker.lastReport = report;
     db.departmentReports[worker.departmentId] = report;
-    pushActivity(deptName, `${worker.name} zakończył: ${worker.lastLog}`);
+    pushActivity(deptName, `${deptName}: ${worker.lastLog}`);
     broadcast();
     return result;
   } catch (e) {
     worker.status = 'error';
     worker.lastLog = e.message;
-    pushError(`${deptName} / ${worker.name}`, e.message, e.stack || '');
-    pushActivity(deptName, `Błąd (${worker.name}): ${e.message}`);
+    pushError(deptName, e.message, e.stack || '');
+    pushActivity(deptName, `${deptName} — błąd: ${e.message}`);
     broadcast();
     throw e;
   }
@@ -427,4 +431,4 @@ app.post('/api/tasks/custom', async (req, res) => {
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`AI Content Office ready on port ${PORT}`));
+server.listen(PORT, '0.0.0.0', () => console.log(`StudioPro AI Office ready on port ${PORT}`));
