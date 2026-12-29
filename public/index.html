@@ -4,11 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>StudioPro — AI Content Office</title>
-    <link rel="stylesheet" href="/app.css?v=3" />
+    <link rel="stylesheet" href="/app.css?v=4" />
   </head>
   <body>
     <div id="app" class="app-shell">
-      <aside class="sidebar">
+      <div class="sidebar-backdrop hidden" data-sidebar-backdrop></div>
+
+      <aside class="sidebar" data-sidebar>
         <div class="brand">
           <span class="brand-mark">SP</span>
           <strong>StudioPro</strong>
@@ -23,16 +25,11 @@
           <button type="button" class="nav-btn" data-tab="sessions">Sesje</button>
           <button type="button" class="nav-btn" data-tab="settings">Ustawienia</button>
         </nav>
-        <div class="sidebar-footer">
-          <button type="button" class="nav-btn" data-open-notifications>
-            Powiadomienia <span class="badge" data-notif-count>0</span>
-          </button>
-          <button type="button" class="nav-btn" data-reset-local>Reset pamięci</button>
-        </div>
       </aside>
 
       <div class="main-col">
         <header class="topbar">
+          <button type="button" class="btn btn-sm menu-toggle" data-menu-toggle aria-label="Menu">☰</button>
           <input type="search" class="search-input" data-global-search placeholder="Szukaj zadań, sesji, notatek..." />
           <div class="topbar-actions">
             <span class="badge" data-ws-status>Łączenie...</span>
@@ -46,6 +43,6 @@
       <div class="modal-box" data-modal-box></div>
     </div>
 
-    <script type="module" src="/app.js?v=3"></script>
+    <script type="module" src="/app.js?v=4"></script>
   </body>
 </html>
