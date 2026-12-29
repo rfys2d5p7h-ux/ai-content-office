@@ -1,34 +1,34 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="pl">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Офис</title>
+  <title>AI Biuro</title>
   <link rel="stylesheet" href="/app.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="actions">
-      <strong>AI Офис</strong>
-      <button type="button" class="ghost" onclick="openSettings()" title="Настройки, история и логи">⚙</button>
+      <strong>AI Biuro</strong>
+      <button type="button" class="ghost" onclick="openSettings()" title="Ustawienia, historia i błędy">⚙</button>
     </div>
-    <small id="connStatus">онлайн</small>
+    <small id="connStatus">online</small>
   </header>
 
   <main class="wrap">
     <section class="panel">
-      <div class="head"><span>Отделы</span><small>клик = люди и отчёт</small></div>
+      <div class="head"><span>Działy</span><small>klik = zespół i raport</small></div>
       <div id="departments" class="grid-4"></div>
     </section>
 
     <section class="grid-2">
       <details class="panel">
-        <summary class="head"><span>Сессии</span><span id="sessionsCount" class="badge">0</span></summary>
+        <summary class="head"><span>Sesje</span><span id="sessionsCount" class="badge">0</span></summary>
         <div id="sessionsList" class="list"></div>
       </details>
 
-      <details class="panel">
-        <summary class="head"><span>Утверждения</span><span id="approvalsCount" class="badge warn">0</span></summary>
+      <details class="panel" open>
+        <summary class="head"><span>Akceptacje</span><span id="approvalsCount" class="badge warn">0</span></summary>
         <div id="approvalsList" class="list"></div>
       </details>
     </section>
