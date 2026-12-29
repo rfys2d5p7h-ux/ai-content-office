@@ -8,7 +8,7 @@ import {
   renderGrid3x3
 } from '../core/ui-core.js';
 
-let activeSlide = 0; // 0: Stories/Reels 9:16, 1: Feed/Facebook 4:5
+let activeSlide = 0;
 let showEditPanel = false;
 let activeGridSlot = 'title';
 
@@ -56,9 +56,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
   const paint = () => {
     const d = getDraft();
     const isFeed = activeSlide === 1;
-    const formatLabel = isFeed
-      ? '1080Ã1350 â W feedzie / Facebook'
-      : '1080Ã1920 â Historia / Reels';
+    const formatLabel = isFeed ? '1080Ã1350 â W feedzie / Facebook' : '1080Ã1920 â Historia / Reels';
     const videoUrl = isFeed ? getFeedUrl(session) : getStoriesUrl(session);
     const musicOptions = session.musicOptions?.length ? session.musicOptions : DEFAULT_MUSIC;
     const gridWidget = renderGrid3x3(d.endSlideLayout, (row, col) => {
@@ -75,10 +73,9 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal>â</button>
       </div>
-
       <div style="display:flex;justify-content:center;align-items:center;gap:12px;">
         <button type="button" class="btn btn-sm" data-slide-prev>â</button>
-        <div data-phone-swipe style="width:min(320px,100%);border:4px solid #2b2748;border-radius:30px;background:#0a0912;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.5);">
+        <div data-phone-swipe style="width:min(320px,100%);border:4px solid #2b2748;border-radius:30px;background:#0a0912;overflow:hidden;">
           <div style="display:flex;justify-content:space-between;padding:8px 16px;font-size:11px;color:#d6d3eb;">
             <span>9:41</span><span><strong>Instagram</strong></span><span>5G 100%</span>
           </div>
@@ -89,23 +86,18 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#a78bfa;font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
           </div>
           <div style="padding:10px 12px;display:grid;gap:6px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;">
-              <span>â¡ &nbsp; ð¬ &nbsp; â</span>
-              <span class="muted">${isFeed ? 'Feed / FB' : 'Stories / Reels'}</span>
-            </div>
+            <div style="display:flex;justify-content:space-between;"><span>â¡  ð¬  â</span><span class="muted">${isFeed ? 'Feed / FB' : 'Stories / Reels'}</span></div>
             <div>${escapeHtml(d.caption || d.headline)}</div>
             <div class="muted">${escapeHtml(d.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
           </div>
         </div>
         <button type="button" class="btn btn-sm" data-slide-next>â</button>
       </div>
-
       <div class="btn-row" style="justify-content:center;">
         <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve">ZatwierdÅº</button>
         <button type="button" class="btn btn-sm" data-toggle-edit>${showEditPanel ? 'Ukryj poprawki' : 'Popraw'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-decision="rework">Do poprawy</button>
       </div>
-
       ${showEditPanel ? `
         <div class="card" style="background:var(--surface-2);">
           <div class="row-between">
@@ -121,7 +113,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Cena</label><input class="input" data-ed="price" value="${escapeHtml(d.price)}" /></div>
-            <div><label class="field-label">TÅo tekstu (kolor)</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
+            <div><label class="field-label">TÅo tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Muzyka</label><select class="input" data-ed="musicUrl">${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${d.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select></div>
@@ -129,7 +121,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           </div>
           <div class="form-row-2">
             <div><label class="field-label">SÅowa kluczowe</label><input class="input" data-ed="keywords" value="${escapeHtml(d.keywords)}" /></div>
-            <div><label class="field-label">OdÅoÅ¼ona publikacja (puste = bez)</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
+            <div><label class="field-label">OdÅoÅ¼ona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
           </div>
           <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj sÅÃ³w kluczowych w sieci</button></div>
           <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} Ã</button>`).join('')}</div>
@@ -167,8 +159,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
 
     box.querySelectorAll('[data-rm-tag]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextTags = d.tags.filter((t) => t !== btn.dataset.rmTag);
-        store.setReviewDraft(session.id, { tags: nextTags });
+        store.setReviewDraft(session.id, { tags: d.tags.filter((t) => t !== btn.dataset.rmTag) });
         paint();
       });
     });
