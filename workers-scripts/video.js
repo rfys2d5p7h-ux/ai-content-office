@@ -5,13 +5,15 @@ module.exports = async function run(ctx) {
     headline,
     caption,
     voiceoverText,
-    voicePreset = 'ru_female',
+    voicePreset = 'pl_female',
     subtitles,
     voiceover,
+    musicUrl = null,
     price = '',
     endSlideFile = null,
     endSlideSec = 4,
-    endSlideText = ''
+    endSlideText = '',
+    endSlideLayout = null
   } = ctx.task.payload;
 
   const inputPath = ctx.tools.path.join(ctx.tools.uploadsDir, fileName);
@@ -22,14 +24,14 @@ module.exports = async function run(ctx) {
   const shortsPath = ctx.tools.path.join(ctx.tools.outputsDir, shortsFile);
   const reelsPath = ctx.tools.path.join(ctx.tools.outputsDir, reelsFile);
 
-  ctx.log('Рендерю видео (9:16 и 4:5)...');
+  ctx.log('Renderuję wideo (9:16 i 4:5)...');
   ctx.progress(20);
 
   let voicePath = null;
   if (voiceover) {
     voicePath = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-voice.wav`);
     await ctx.tools.synthesizeSpeech(
-      voiceoverText || headline || caption || 'Новое видео',
+      voiceoverText || headline || caption || 'Nowa reklama',
       voicePath,
       voicePreset
     );
@@ -37,18 +39,38 @@ module.exports = async function run(ctx) {
 
   const fontFile = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
   const hasFont = ctx.tools.fs.existsSync(fontFile);
-  const esc = (p) => String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+  const esc = (p) =>
+    String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
   const writeTxt = (tag, text) => {
     const p = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${tag}.txt`);
     ctx.tools.fs.writeFileSync(p, String(text || '').slice(0, 180), 'utf8');
     return esc(p);
   };
 
+  const layout = endSlideLayout || {
+    title: { row: 0, col: 1 },
+    price: { row: 1, col: 1 },
+    cta: { row: 2, col: 1 }
+  };
+
+  function gridExpr(pos) {
+    const r = Math.max(0, Math.min(2, Number(pos?.row ?? 1)));
+    const c = Math.max(0, Math.min(2, Number(pos?.col ?? 1)));
+    const x = c === 0 ? '40' : c === 2 ? 'w-text_w-40' : '(w-text_w)/2';
+    const y = r === 0 ? '90' : r === 2 ? 'h-th-110' : '(h-text_h)/2';
+    return { x, y };
+  }
+
   const hasEndSlide = Boolean(
-    endSlideFile && ctx.tools.fs.existsSync(ctx.tools.path.join(ctx.tools.uploadsDir, endSlideFile))
+    endSlideFile &&
+      ctx.tools.fs.existsSync(ctx.tools.path.join(ctx.tools.uploadsDir, endSlideFile))
   );
   const slideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
-  const endLabel = [headline, price ? `Цена: ${price}` : '', endSlideText].filter(Boolean).join(' • ');
+
+  const musicFile = musicUrl
+    ? ctx.tools.path.join(ctx.tools.root, musicUrl.replace(/^\//, ''))
+    : null;
+  const hasMusic = Boolean(musicFile && ctx.tools.fs.existsSync(musicFile));
 
   async function renderVariant(w, h, outPath, bottomY) {
     const vf = [
@@ -59,14 +81,73 @@ module.exports = async function run(ctx) {
       subtitles && hasFont && caption
         ? `drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}b`, caption)}':fontcolor=yellow:fontsize=28:box=1:boxcolor=black@0.75:boxborderw=10:x=(w-text_w)/2:y=${bottomY}`
         : null
-    ].filter(Boolean).join(',');
+    ]
+      .filter(Boolean)
+      .join(',');
 
-    const mainFile = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${w}x${h}-main.mp4`);
+    const mainFile = ctx.tools.path.join(
+      ctx.tools.outputsDir,
+      `${base}-${stamp}-${w}x${h}-main.mp4`
+    );
+
     const mainArgs = ['-y', '-i', inputPath];
     if (voicePath && ctx.tools.fs.existsSync(voicePath)) {
-      mainArgs.push('-i', voicePath, '-filter_complex', `[0:v]${vf}[v]`, '-map', '[v]', '-map', '1:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-c:a', 'aac', '-shortest', mainFile);
+      mainArgs.push(
+        '-i',
+        voicePath,
+        '-filter_complex',
+        `[0:v]${vf}[v]`,
+        '-map',
+        '[v]',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '28',
+        '-c:a',
+        'aac',
+        '-shortest',
+        mainFile
+      );
+    } else if (hasMusic) {
+      mainArgs.push(
+        '-stream_loop',
+        '-1',
+        '-i',
+        musicFile,
+        '-filter_complex',
+        `[0:v]${vf}[v]`,
+        '-map',
+        '[v]',
+        '-map',
+        '1:a',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '28',
+        '-c:a',
+        'aac',
+        '-shortest',
+        mainFile
+      );
     } else {
-      mainArgs.push('-vf', vf, '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28', '-an', mainFile);
+      mainArgs.push(
+        '-vf',
+        vf,
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-crf',
+        '28',
+        '-an',
+        mainFile
+      );
     }
     await ctx.tools.execFFmpeg(mainArgs);
 
@@ -76,30 +157,104 @@ module.exports = async function run(ctx) {
     }
 
     const endPath = ctx.tools.path.join(ctx.tools.uploadsDir, endSlideFile);
-    const endClip = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${w}x${h}-end.mp4`);
-    const endVf = [
-      `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`,
-      hasFont && endLabel
-        ? `drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}e`, endLabel)}':fontcolor=white:fontsize=36:box=1:boxcolor=black@0.8:boxborderw=14:x=(w-text_w)/2:y=h-th-140`
-        : null
-    ].filter(Boolean).join(',');
+    const endClip = ctx.tools.path.join(
+      ctx.tools.outputsDir,
+      `${base}-${stamp}-${w}x${h}-end.mp4`
+    );
+
+    const endFilters = [
+      `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`
+    ];
+    if (hasFont) {
+      if (headline) {
+        const p = gridExpr(layout.title);
+        endFilters.push(
+          `drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}et`, headline)}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`
+        );
+      }
+      if (price) {
+        const p = gridExpr(layout.price);
+        endFilters.push(
+          `drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ep`, `Cena: ${price}`)}':fontcolor=yellow:fontsize=42:box=1:boxcolor=black@0.85:boxborderw=14:x=${p.x}:y=${p.y}`
+        );
+      }
+      if (endSlideText) {
+        const p = gridExpr(layout.cta);
+        endFilters.push(
+          `drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ec`, endSlideText)}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`
+        );
+      }
+    }
+
+    const endAudioArgs =
+      !voicePath && hasMusic
+        ? ['-stream_loop', '-1', '-i', musicFile]
+        : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo'];
 
     await ctx.tools.execFFmpeg([
-      '-y', '-loop', '1', '-t', String(slideSec), '-i', endPath,
-      '-f', 'lavfi', '-t', String(slideSec), '-i', 'anullsrc=r=44100:cl=stereo',
-      '-vf', endVf, '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', endClip
+      '-y',
+      '-loop',
+      '1',
+      '-t',
+      String(slideSec),
+      '-i',
+      endPath,
+      ...endAudioArgs,
+      '-t',
+      String(slideSec),
+      '-vf',
+      endFilters.join(','),
+      '-map',
+      '0:v',
+      '-map',
+      '1:a',
+      '-c:v',
+      'libx264',
+      '-preset',
+      'ultrafast',
+      '-c:a',
+      'aac',
+      '-shortest',
+      endClip
     ]);
 
-    const listPath = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${w}x${h}.txt`);
+    const listPath = ctx.tools.path.join(
+      ctx.tools.outputsDir,
+      `${base}-${stamp}-${w}x${h}.txt`
+    );
     ctx.tools.fs.writeFileSync(listPath, `file '${mainFile}'\nfile '${endClip}'\n`, 'utf8');
+
     await ctx.tools.execFFmpeg([
-      '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
-      '-c', 'copy', outPath
+      '-y',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      listPath,
+      '-c',
+      'copy',
+      outPath
     ]).catch(async () => {
       await ctx.tools.execFFmpeg([
-        '-y', '-i', mainFile, '-i', endClip,
-        '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
-        '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', outPath
+        '-y',
+        '-i',
+        mainFile,
+        '-i',
+        endClip,
+        '-filter_complex',
+        '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
+        '-map',
+        '[v]',
+        '-map',
+        '[a]',
+        '-c:v',
+        'libx264',
+        '-preset',
+        'ultrafast',
+        '-c:a',
+        'aac',
+        outPath
       ]);
     });
   }
@@ -114,12 +269,12 @@ module.exports = async function run(ctx) {
     await renderVariant(720, 900, reelsPath, 'h-th-90');
     reelsUrl = `/outputs/${reelsFile}`;
   } catch (e) {
-    ctx.log('Фолбэк на оригинал: ' + e.message);
+    ctx.log('Fallback na oryginał: ' + e.message);
   }
 
   ctx.progress(100);
   return {
-    summary: `9:16 и 4:5 готовы${hasEndSlide ? ` + слайд ${slideSec}с` : ''}`,
+    summary: `9:16 i 4:5 gotowe${hasEndSlide ? ` + slajd ${slideSec}s` : ''}`,
     variants: { shortsUrl, reelsUrl }
   };
 };
