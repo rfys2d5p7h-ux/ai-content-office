@@ -5,12 +5,102 @@ import {
   getFeedUrl,
   getStatusLabel,
   getStoriesUrl,
-  normalizeLayout
+  normalizeLayout,
+  renderGrid3x3
 } from '../core/ui-core.js';
 
+let createExpanded = false;
+let studioMode = 'video'; // 'video' | 'slideshow'
+let studioTitle = '';
+let studioKeywords = '';
+let studioPrice = '';
+let studioCta = '';
 let studioTags = [];
 let studioExtraTags = [];
-let studioKeywords = '';
+let studioGridSlot = 'title';
+let studioRatio = '9:16'; // '9:16' | '4:5'
+let studioSlideTexts = '';
+let studioMediaUrls = [];
+
+function posStyle(cell) {
+  const r = Number(cell?.row ?? 1);
+  const c = Number(cell?.col ?? 1);
+  const top = r === 0 ? '8%' : r === 1 ? '44%' : '76%';
+  const left = c === 0 ? '6%' : c === 1 ? '50%' : '94%';
+  const tx = c === 0 ? '0%' : c === 1 ? '-50%' : '-100%';
+  return `top:${top};left:${left};transform:translateX(${tx});`;
+}
+
+function revokeMediaUrls() {
+  studioMediaUrls.forEach((u) => {
+    try { URL.revokeObjectURL(u); } catch {}
+  });
+  studioMediaUrls = [];
+}
+
+function renderPhoneOverlay(layout) {
+  const slides = studioSlideTexts
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const titleText = studioTitle || 'NagÅÃ³wek';
+  const slideHint = studioMode === 'slideshow' && slides.length ? ` Â· ${slides[0]}` : '';
+
+  return `
+    <div style="position:absolute;max-width:86%;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#fff;font-weight:700;font-size:12px;pointer-events:none;${posStyle(layout.title)}" data-pv-title>${escapeHtml(titleText + slideHint)}</div>
+    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#fcd34d;font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.price)};${studioPrice ? '' : 'display:none;'}" data-pv-price>${escapeHtml(studioPrice)}</div>
+    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#a78bfa;font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.cta)};${studioCta ? '' : 'display:none;'}" data-pv-cta>${escapeHtml(studioCta)}</div>
+  `;
+}
+
+function renderHistoryList(sessions, handlers, emptyText) {
+  if (!sessions.length) {
+    return `<div class="muted small-meta">${escapeHtml(emptyText)}</div>`;
+  }
+
+  return `
+    <div class="ready-list">
+      ${sessions.map((s) => {
+        const st = getEffectiveStatus(s);
+        const storiesUrl = getStoriesUrl(s);
+        const feedUrl = getFeedUrl(s);
+        const isSlideshow = s.mode === 'slideshow';
+        const createdAt = s.createdAt ? s.createdAt.slice(0, 16).replace('T', ' ') : 'â';
+        const canApprove = ['pending_approval', 'processing', 'rework', 'compiling'].includes(st);
+        const canPublish = st === 'approved_unpublished';
+
+        return `
+          <div class="ready-item">
+            <div class="row-between">
+              <div>
+                <strong>${isSlideshow ? 'ð¼' : 'ð¬'} ${escapeHtml(s.headline || s.title || 'Bez tytuÅu')}</strong>
+                <div class="muted small-meta">
+                  ${escapeHtml(s.keywords || 'Brak sÅÃ³w kluczowych')}
+                  ${s.price ? ` Â· <strong>${escapeHtml(s.price)}</strong>` : ''}
+                  Â· ${escapeHtml(createdAt)}
+                </div>
+              </div>
+              <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+            </div>
+
+            ${(storiesUrl || feedUrl) ? `
+              <div class="form-row-2">
+                ${storiesUrl ? `<div><span class="field-label">PodglÄd (9:16)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(storiesUrl)}"></video></div>` : ''}
+                ${feedUrl && feedUrl !== storiesUrl ? `<div><span class="field-label">PodglÄd (4:5)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(feedUrl)}"></video></div>` : ''}
+              </div>
+            ` : ''}
+
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">PodglÄd w telefonie</button>
+              ${canApprove ? `<button type="button" class="btn btn-primary btn-sm" data-preview-session="${escapeHtml(s.id)}">Akceptacja / Popraw</button>` : ''}
+              ${canPublish ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
 
 export function renderDepartmentsView(container, state, api, voices, handlers) {
   const deptId = state.selectedDepartmentId || 'content';
@@ -20,69 +110,250 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     .join('');
 
   if (deptId === 'content') {
+    const layout = normalizeLayout(state.drafts.endSlideLayout);
+    const gridWidget = renderGrid3x3(layout, (row, col) => {
+      storeFallbackSetCell(state, row, col);
+      handlers.rerender();
+    });
+    const isFeed = studioRatio === '4:5';
+    const mediaHtml = studioMediaUrls.length
+      ? (studioMode === 'video'
+          ? `<video src="${escapeHtml(studioMediaUrls[0])}" muted playsinline controls style="width:100%;height:100%;object-fit:cover;"></video>`
+          : `<img src="${escapeHtml(studioMediaUrls[0])}" alt="" style="width:100%;height:100%;object-fit:cover;" />`)
+      : '';
+
+    const pendingCount = sessions.filter((s) =>
+      ['pending_approval', 'processing', 'rework', 'compiling'].includes(getEffectiveStatus(s))
+    ).length;
+
     container.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 style="margin:0;">Content (Tworzenie treści)</h2>
-          <span class="badge">${sessions.length}</span>
+          <div>
+            <h2 style="margin:0;">Content â historia materiaÅÃ³w</h2>
+            <div class="muted small-meta">Razem: ${sessions.length} Â· Do akceptacji: ${pendingCount}</div>
+          </div>
+          <button type="button" class="btn btn-primary" data-toggle-create>
+            ${createExpanded ? 'ZwiÅ tworzenie treÅci' : '+ UtwÃ³rz treÅÄ'}
+          </button>
         </div>
 
-        <form class="card" style="background:var(--surface-2);" data-video-form enctype="multipart/form-data">
-          <h3 style="margin:0;">Nowe wideo (9:16 i 4:5)</h3>
-          <label class="field-label">Nagłówek (po wpisaniu pobierze słowa kluczowe i tagi)</label>
-          <div style="display:flex;gap:8px;">
-            <input type="text" name="title" class="input" data-kw-title placeholder="Np. Nowa kolekcja butów PL" required />
-            <button type="button" class="btn btn-sm" data-kw-fetch>Pobierz tagi</button>
-          </div>
-          <label class="field-label">Słowa kluczowe</label>
-          <input type="text" name="keywords" class="input" data-kw-input value="${escapeHtml(studioKeywords)}" placeholder="promocja, opinie, nowość" />
+        ${createExpanded ? `
+          <div class="studio-layout">
+            <div class="card" style="background:var(--surface-2);">
+              <div class="card">
+                <h3 style="margin:0;">1. WspÃ³lne dane</h3>
+                <label class="field-label">Nazwa / nagÅÃ³wek</label>
+                <div style="display:flex;gap:8px;">
+                  <input type="text" class="input" data-common-title value="${escapeHtml(studioTitle)}" placeholder="Np. Nowa kolekcja butÃ³w PL" />
+                  <button type="button" class="btn btn-sm" data-kw-fetch>Pobierz tagi</button>
+                </div>
+                <div class="form-row-2">
+                  <div>
+                    <label class="field-label">SÅowa kluczowe</label>
+                    <input type="text" class="input" data-common-kw value="${escapeHtml(studioKeywords)}" placeholder="promocja, opinie, nowoÅÄ" />
+                  </div>
+                  <div>
+                    <label class="field-label">Cena (opcjonalnie)</label>
+                    <input type="text" class="input" data-common-price value="${escapeHtml(studioPrice)}" placeholder="199 zÅ" />
+                  </div>
+                </div>
+                <label class="field-label">CTA na slajdzie koÅcowym (opcjonalnie)</label>
+                <input type="text" class="input" data-common-cta value="${escapeHtml(studioCta)}" placeholder="SprawdÅº w linku w bio" />
 
-          <div class="field-label">Wybrane tagi (kliknij × aby usunąć)</div>
-          <div class="tags-wrap" data-tags-selected>
-            ${studioTags.map((t) => `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('') || '<span class="muted small-meta">Brak wybranych tagów</span>'}
-          </div>
-          ${studioExtraTags.length ? `
-            <div class="field-label">10 dodatkowych tagów (kliknij aby dodać)</div>
-            <div class="tags-wrap">
-              ${studioExtraTags.map((t) => `<button type="button" class="tag-chip" data-add-studio-tag="${escapeHtml(t)}">+ #${escapeHtml(t.replace(/\s+/g, ''))}</button>`).join('')}
+                <div class="field-label">Wybrane tagi (kliknij Ã aby usunÄÄ)</div>
+                <div class="tags-wrap" data-studio-tags>
+                  ${studioTags.map((t) => `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} Ã</button>`).join('') || '<span class="muted small-meta">Brak wybranych tagÃ³w</span>'}
+                </div>
+                ${studioExtraTags.length ? `
+                  <div class="field-label">Dodatkowe tagi</div>
+                  <div class="tags-wrap">
+                    ${studioExtraTags.map((t) => `<button type="button" class="tag-chip" data-add-studio-tag="${escapeHtml(t)}">+ #${escapeHtml(t.replace(/\s+/g, ''))}</button>`).join('')}
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="card">
+                <div class="row-between">
+                  <h3 style="margin:0;">2. Wybierz ÅºrÃ³dÅo</h3>
+                  <div class="segmented">
+                    <button type="button" class="seg-btn ${studioMode === 'video' ? 'is-active' : ''}" data-mode="video">Wideo</button>
+                    <button type="button" class="seg-btn ${studioMode === 'slideshow' ? 'is-active' : ''}" data-mode="slideshow">Pokaz slajdÃ³w</button>
+                  </div>
+                </div>
+
+                ${studioMode === 'video' ? `
+                  <form class="card" style="background:var(--surface-2);" data-video-form enctype="multipart/form-data">
+                    <div class="form-row-2">
+                      <div><label class="field-label">Plik wideo</label><input type="file" name="video" accept="video/*" class="input" data-video-file required /></div>
+                      <div><label class="field-label">Slajd koÅcowy (opcjonalnie)</label><input type="file" name="endSlide" accept="image/*" class="input" /></div>
+                    </div>
+                    <div class="form-row-2">
+                      <div><label class="field-label">GÅos lektora</label><select name="voicePreset" class="input">${voiceOpts}</select></div>
+                      <div><label class="field-label">Czas slajdu koÅcowego (s)</label><input type="number" name="endSlideSec" min="1" max="15" value="4" class="input" /></div>
+                    </div>
+                    <div class="checks-row">
+                      <label><input type="checkbox" name="subtitles" checked /> Napisy</label>
+                      <label><input type="checkbox" name="voiceover" checked /> Lektor PL</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Uruchom wideo</button>
+                  </form>
+                ` : `
+                  <form class="card" style="background:var(--surface-2);" data-slideshow-form enctype="multipart/form-data">
+                    <label class="field-label">Teksty na slajdach (oddzielone przecinkiem)</label>
+                    <input type="text" name="slideTextsJson" class="input" data-slide-texts value="${escapeHtml(studioSlideTexts)}" placeholder="Slajd 1, Slajd 2, Slajd 3" />
+                    <div class="form-row-2">
+                      <select name="size" class="input">
+                        <option value="1080x1350">4:5 (Feed)</option>
+                        <option value="1080x1920">9:16 (Stories)</option>
+                      </select>
+                      <input type="file" name="photos" accept="image/*" multiple class="input" data-photos-file required />
+                    </div>
+                    <button type="submit" class="btn btn-primary">Generuj pokaz slajdÃ³w</button>
+                  </form>
+                `}
+              </div>
             </div>
-          ` : ''}
 
-          <div class="form-row-2">
-            <div><label class="field-label">Cena</label><input type="text" name="price" class="input" placeholder="199 zł" /></div>
-            <div><label class="field-label">CTA</label><input type="text" name="endSlideText" class="input" placeholder="Sprawdź w linku w bio" /></div>
-          </div>
-          <div class="form-row-2">
-            <div><label class="field-label">Plik wideo</label><input type="file" name="video" accept="video/*" class="input" required /></div>
-            <div><label class="field-label">Slajd końcowy (opcjonalnie)</label><input type="file" name="endSlide" accept="image/*" class="input" /></div>
-          </div>
-          <div class="form-row-2">
-            <div><label class="field-label">Głos lektora</label><select name="voicePreset" class="input">${voiceOpts}</select></div>
-            <div><label class="field-label">Czas slajdu końcowego (s)</label><input type="number" name="endSlideSec" min="1" max="15" value="4" class="input" /></div>
-          </div>
-          <div class="checks-row">
-            <label><input type="checkbox" name="subtitles" checked /> Napisy</label>
-            <label><input type="checkbox" name="voiceover" checked /> Lektor PL</label>
-          </div>
-          <button type="submit" class="btn btn-primary">Uruchom wideo</button>
-        </form>
+            <div class="card studio-preview-col" style="background:var(--surface-2);">
+              <div class="row-between">
+                <strong>PodglÄd na Å¼ywo</strong>
+                <div class="segmented">
+                  <button type="button" class="seg-btn ${!isFeed ? 'is-active' : ''}" data-ratio="9:16">9:16</button>
+                  <button type="button" class="seg-btn ${isFeed ? 'is-active' : ''}" data-ratio="4:5">4:5</button>
+                </div>
+              </div>
 
-        <form class="card" style="background:var(--surface-2);" data-slideshow-form enctype="multipart/form-data">
-          <h3 style="margin:0;">Pokaz slajdów (MP4 + GIF)</h3>
-          <input type="text" name="title" class="input" placeholder="Tytuł pokazu slajdów" required />
-          <input type="text" name="slideTextsJson" class="input" placeholder="Teksty na slajdach (oddzielone przecinkiem)" />
-          <div class="form-row-2">
-            <select name="size" class="input"><option value="1080x1350">4:5 (Feed)</option><option value="1080x1920">9:16 (Stories)</option></select>
-            <input type="file" name="photos" accept="image/*" multiple class="input" required />
+              <div style="display:flex;justify-content:center;">
+                <div class="phone-frame">
+                  <div style="display:flex;justify-content:space-between;padding:6px 14px;font-size:11px;color:#d6d3eb;">
+                    <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
+                  </div>
+                  <div class="phone-screen-studio" style="position:relative;aspect-ratio:${isFeed ? '4/5' : '9/16'};background:#0b0a14;overflow:hidden;">
+                    ${mediaHtml}
+                    ${renderPhoneOverlay(layout)}
+                  </div>
+                  <div style="padding:8px 12px;font-size:12px;">
+                    <div data-pv-caption>${escapeHtml(studioTitle || 'Opis posta')}</div>
+                    <div class="muted" data-pv-tags>${escapeHtml(studioTags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="row-between">
+                  <strong>Pozycja tekstu (3Ã3)</strong>
+                  <div class="segmented">
+                    ${[['title', 'T'], ['price', 'C'], ['cta', 'CTA']].map(([k, l]) => `<button type="button" class="seg-btn ${studioGridSlot === k ? 'is-active' : ''}" data-grid-slot="${k}">${l}</button>`).join('')}
+                  </div>
+                </div>
+                <div data-studio-grid>${gridWidget.html}</div>
+                <div class="muted small-meta">
+                  T: r${layout.title.row + 1}c${layout.title.col + 1} Â·
+                  C: r${layout.price.row + 1}c${layout.price.col + 1} Â·
+                  CTA: r${layout.cta.row + 1}c${layout.cta.col + 1}
+                </div>
+              </div>
+            </div>
           </div>
-          <button type="submit" class="btn btn-primary">Generuj pokaz slajdów</button>
-        </form>
+        ` : ''}
+
+        ${renderHistoryList(sessions, handlers, 'Brak wideo i pokazÃ³w slajdÃ³w w historii. Kliknij â+ UtwÃ³rz treÅÄâ, aby dodaÄ pierwszy materiaÅ.')}
       </div>
     `;
 
-    const kwTitle = container.querySelector('[data-kw-title]');
+    container.querySelector('[data-toggle-create]')?.addEventListener('click', () => {
+      createExpanded = !createExpanded;
+      if (!createExpanded) revokeMediaUrls();
+      handlers.rerender();
+    });
+
+    container.querySelectorAll('[data-preview-session]').forEach((b) => {
+      const s = sessions.find((x) => x.id === b.dataset.previewSession);
+      b.addEventListener('click', () => s && handlers.openPreview(s));
+    });
+    container.querySelectorAll('[data-publish-session]').forEach((b) => {
+      b.addEventListener('click', () => handlers.publishSession(b.dataset.publishSession));
+    });
+
+    if (!createExpanded) return;
+
+    const gm = container.querySelector('[data-studio-grid]');
+    if (gm) gridWidget.bind(gm);
+
+    const syncLivePreview = () => {
+      const pvTitle = container.querySelector('[data-pv-title]');
+      const pvPrice = container.querySelector('[data-pv-price]');
+      const pvCta = container.querySelector('[data-pv-cta]');
+      const pvCaption = container.querySelector('[data-pv-caption]');
+      const pvTags = container.querySelector('[data-pv-tags]');
+      const slides = studioSlideTexts.split(',').map((s) => s.trim()).filter(Boolean);
+      const slideHint = studioMode === 'slideshow' && slides.length ? ` Â· ${slides[0]}` : '';
+      if (pvTitle) pvTitle.textContent = (studioTitle || 'NagÅÃ³wek') + slideHint;
+      if (pvCaption) pvCaption.textContent = studioTitle || 'Opis posta';
+      if (pvPrice) {
+        pvPrice.textContent = studioPrice;
+        pvPrice.style.display = studioPrice ? '' : 'none';
+      }
+      if (pvCta) {
+        pvCta.textContent = studioCta;
+        pvCta.style.display = studioCta ? '' : 'none';
+      }
+      if (pvTags) {
+        pvTags.textContent = studioTags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ');
+      }
+    };
+
+    container.querySelectorAll('[data-grid-slot]').forEach((b) => b.addEventListener('click', () => {
+      studioGridSlot = b.dataset.gridSlot;
+      handlers.rerender();
+    }));
+    container.querySelectorAll('[data-ratio]').forEach((b) => b.addEventListener('click', () => {
+      studioRatio = b.dataset.ratio;
+      handlers.rerender();
+    }));
+    container.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      studioMode = b.dataset.mode;
+      revokeMediaUrls();
+      handlers.rerender();
+    }));
+
+    container.querySelector('[data-common-title]')?.addEventListener('input', (e) => {
+      studioTitle = e.target.value;
+      syncLivePreview();
+    });
+    container.querySelector('[data-common-kw]')?.addEventListener('input', (e) => {
+      studioKeywords = e.target.value;
+    });
+    container.querySelector('[data-common-price]')?.addEventListener('input', (e) => {
+      studioPrice = e.target.value;
+      syncLivePreview();
+    });
+    container.querySelector('[data-common-cta]')?.addEventListener('input', (e) => {
+      studioCta = e.target.value;
+      syncLivePreview();
+    });
+    container.querySelector('[data-slide-texts]')?.addEventListener('input', (e) => {
+      studioSlideTexts = e.target.value;
+      syncLivePreview();
+    });
+
+    container.querySelector('[data-video-file]')?.addEventListener('change', (e) => {
+      revokeMediaUrls();
+      const f = e.target.files?.[0];
+      if (f) studioMediaUrls = [URL.createObjectURL(f)];
+      handlers.rerender();
+    });
+
+    container.querySelector('[data-photos-file]')?.addEventListener('change', (e) => {
+      revokeMediaUrls();
+      const files = Array.from(e.target.files || []);
+      studioMediaUrls = files.map((f) => URL.createObjectURL(f));
+      handlers.rerender();
+    });
+
     const loadKeywords = async () => {
-      const q = String(kwTitle?.value || '').trim();
+      const q = String(studioTitle || '').trim();
       if (!q) return;
       const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => ({ primary: [], extra: [] }));
       studioKeywords = (res.primary || []).join(', ');
@@ -91,7 +362,6 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       handlers.rerender();
     };
     container.querySelector('[data-kw-fetch]')?.addEventListener('click', loadKeywords);
-    kwTitle?.addEventListener('blur', () => { if (!studioTags.length && kwTitle.value.trim()) loadKeywords(); });
 
     container.querySelectorAll('[data-rm-studio-tag]').forEach((b) => b.addEventListener('click', () => {
       const t = b.dataset.rmStudioTag;
@@ -109,28 +379,40 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     container.querySelector('[data-video-form]')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      fd.set('title', studioTitle || 'Wideo');
+      fd.set('keywords', studioKeywords);
+      fd.set('price', studioPrice);
+      fd.set('endSlideText', studioCta);
       fd.set('subtitles', String(Boolean(e.target.querySelector('[name="subtitles"]')?.checked)));
       fd.set('voiceover', String(Boolean(e.target.querySelector('[name="voiceover"]')?.checked)));
       fd.set('suggestedTags', JSON.stringify(studioTags));
       fd.set('musicUrl', state.drafts.musicUrl || DEFAULT_MUSIC[0].url);
       fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
       const s = await api.createVideoSession(fd);
+      revokeMediaUrls();
+      createExpanded = false;
       handlers.notify(`Uruchomiono: ${s.headline || s.title}`);
-      handlers.openTab('sessions');
+      handlers.openTab('departments');
     });
 
     container.querySelector('[data-slideshow-form]')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
       const [w, h] = String(fd.get('size') || '1080x1350').split('x');
+      fd.set('title', studioTitle || 'Pokaz slajdÃ³w');
+      fd.set('keywords', studioKeywords);
+      fd.set('price', studioPrice);
+      fd.set('endSlideText', studioCta);
       fd.set('width', w);
       fd.set('height', h);
       const texts = String(fd.get('slideTextsJson') || '').split(',').map((s) => s.trim()).filter(Boolean);
       fd.set('slideTexts', JSON.stringify(texts));
       fd.set('suggestedTags', JSON.stringify(studioTags));
       const s = await api.createSlideshowSession(fd);
+      revokeMediaUrls();
+      createExpanded = false;
       handlers.notify(`Uruchomiono pokaz: ${s.headline || s.title}`);
-      handlers.openTab('sessions');
+      handlers.openTab('departments');
     });
     return;
   }
@@ -140,13 +422,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     container.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 style="margin:0;">Marketing — zaakceptowane wideo</h2>
+          <h2 style="margin:0;">Marketing â zaakceptowane wideo</h2>
           <span class="badge">${approved.length}</span>
         </div>
         <div class="ready-list">
           ${approved.length ? approved.map((s) => {
             const st = getEffectiveStatus(s);
-            const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opóźnienia';
+            const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opÃ³Åºnienia';
             return `
               <div class="ready-item">
                 <div class="row-between">
@@ -154,21 +436,19 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                     <strong>${escapeHtml(s.headline || s.title)}</strong>
                     <div class="muted small-meta">${escapeHtml(getStatusLabel(st))}</div>
                   </div>
-                  <div style="text-align:right;">
-                    <span class="badge">${scheduleText}</span>
-                  </div>
+                  <span class="badge">${scheduleText}</span>
                 </div>
                 <div class="form-row-2">
                   <div><span class="field-label">Stories (9:16)</span>${getStoriesUrl(s) ? `<video controls playsinline class="session-video" src="${escapeHtml(getStoriesUrl(s))}"></video>` : ''}</div>
                   <div><span class="field-label">Feed (4:5)</span>${getFeedUrl(s) ? `<video controls playsinline class="session-video" src="${escapeHtml(getFeedUrl(s))}"></video>` : ''}</div>
                 </div>
                 <div class="btn-row">
-                  <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">Podgląd w telefonie</button>
+                  <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">PodglÄd w telefonie</button>
                   ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj teraz</button>` : ''}
                 </div>
               </div>
             `;
-          }).join('') : '<div class="muted small-meta">Brak zatwierdzonych materiałów.</div>'}
+          }).join('') : '<div class="muted small-meta">Brak zatwierdzonych materiaÅÃ³w.</div>'}
         </div>
       </div>
     `;
@@ -185,22 +465,22 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     container.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 style="margin:0;">Analiza — metryki Meta API</h2>
-          <button type="button" class="btn btn-sm" data-refresh-meta>Odśwież teraz</button>
+          <h2 style="margin:0;">Analiza â metryki Meta API</h2>
+          <button type="button" class="btn btn-sm" data-refresh-meta>OdÅwieÅ¼ teraz</button>
         </div>
         <div class="ready-list">
           ${published.length ? published.map((s) => `
             <div class="task-row">
               <div class="task-main">
                 <strong>${escapeHtml(s.headline || s.title)}</strong>
-                <span class="muted small-meta">Opublikowano: ${escapeHtml((s.publishedAt || '').slice(0, 16).replace('T', ' ') || '—')}</span>
+                <span class="muted small-meta">Opublikowano: ${escapeHtml((s.publishedAt || '').slice(0, 16).replace('T', ' ') || 'â')}</span>
               </div>
               <div style="display:flex;gap:12px;">
-                <span class="badge">👁 ${Number(s.metrics?.views) || 0}</span>
-                <span class="badge">❤️ ${Number(s.metrics?.likes) || 0}</span>
+                <span class="badge">ð ${Number(s.metrics?.views) || 0}</span>
+                <span class="badge">â¤ï¸ ${Number(s.metrics?.likes) || 0}</span>
               </div>
             </div>
-          `).join('') : '<div class="muted small-meta">Brak opublikowanych wideo. Metryki pojawią się po publikacji w Meta.</div>'}
+          `).join('') : '<div class="muted small-meta">Brak opublikowanych wideo. Metryki pojawiÄ siÄ po publikacji w Meta.</div>'}
         </div>
       </div>
     `;
@@ -210,8 +490,19 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   container.innerHTML = `
     <div class="card">
-      <h2 style="margin:0;">Księgowość</h2>
-      <p class="muted">${escapeHtml(state.db.departmentReports?.accounting?.summary || 'Brak aktywnych raportów księgowych.')}</p>
+      <h2 style="margin:0;">KsiÄgowoÅÄ</h2>
+      <p class="muted">${escapeHtml(state.db.departmentReports?.accounting?.summary || 'Brak aktywnych raportÃ³w ksiÄgowych.')}</p>
     </div>
   `;
+}
+
+function storeFallbackSetCell(state, row, col) {
+  const norm = normalizeLayout(state.drafts.endSlideLayout);
+  norm[studioGridSlot] = { row, col };
+  state.drafts.endSlideLayout = norm;
+  try {
+    const raw = JSON.parse(localStorage.getItem('studiopro_pl_state_v3') || '{}');
+    raw.endSlideLayout = norm;
+    localStorage.setItem('studiopro_pl_state_v3', JSON.stringify(raw));
+  } catch {}
 }
