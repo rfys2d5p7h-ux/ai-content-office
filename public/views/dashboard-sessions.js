@@ -82,19 +82,11 @@ export function renderDashboardView(container, state, handlers) {
         <div class="card-head">
           <div>
             <div class="muted small-meta">Sprzedaż (ostatnie 30 dni)</div>
-            <strong style="font-size:1.5rem;">48 230 zł</strong>
-            <span class="ok-text small-meta">↑ +12.5%</span>
+            <strong style="font-size:1.5rem;">0 zł</strong>
           </div>
         </div>
         <svg class="chart-svg" viewBox="0 0 420 130" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="areaG" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.55" />
-              <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.0" />
-            </linearGradient>
-          </defs>
-          <path d="M0,105 C60,95 90,72 150,78 C210,84 250,42 310,48 C360,52 385,20 420,18 L420,130 L0,130 Z" fill="url(#areaG)" />
-          <path d="M0,105 C60,95 90,72 150,78 C210,84 250,42 310,48 C360,52 385,20 420,18" fill="none" stroke="#8b5cf6" stroke-width="3" />
+          <line x1="0" y1="110" x2="420" y2="110" stroke="rgba(255,255,255,0.2)" stroke-width="2" />
         </svg>
       </div>
 
