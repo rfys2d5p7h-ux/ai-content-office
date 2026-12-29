@@ -1,54 +1,30 @@
-<!DOCTYPE html>
-<html lang="pl" data-theme="dark">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StudioPro — AI Biuro</title>
-  <link rel="stylesheet" href="/styles/tokens.css" />
-  <link rel="stylesheet" href="/styles/layout.css" />
-  <link rel="stylesheet" href="/styles/components.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" id="sidebar">
-      <div class="brand">
-        <span class="brand-mark">▶</span>
-        <strong>StudioPro</strong>
-      </div>
-      <nav class="nav-list" id="sideNav"></nav>
-      <div class="sidebar-footer">
-        <button type="button" class="nav-btn" onclick="SettingsModule.open('general')">⚙ Ustawienia</button>
-        <button type="button" class="nav-btn" onclick="SettingsModule.open('notifications')">🔔 Powiadomienia <span class="badge warn" id="errBadge">0</span></button>
-      </div>
-    </aside>
-
-    <div class="main-col">
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>StudioPro — AI Content Office</title>
+    <link rel="stylesheet" href="/styles/studiopro.css" />
+  </head>
+  <body>
+    <div id="app" class="app-shell">
       <header class="topbar">
-        <input id="globalSearch" class="search-input" placeholder="Szukaj zadań, projektów..." oninput="AppStore.setSearch(this.value)" />
-        <div class="topbar-actions">
-          <small id="connStatus">online</small>
-          <button type="button" class="ghost icon-btn" onclick="SettingsModule.open('logs')" title="Historia i błędy">📋</button>
-          <button type="button" class="primary" onclick="ContentActions.openCreateMenu()">+ Dodaj zadanie</button>
+        <div class="brand">
+          <strong>StudioPro</strong>
+          <span class="badge" data-ws-status>Łączenie...</span>
         </div>
+        <nav class="topnav" role="tablist" aria-label="Nawigacja główna">
+          <button type="button" class="nav-btn is-active" data-tab="dashboard">Pulpit</button>
+          <button type="button" class="nav-btn" data-tab="tasks">Zadania</button>
+          <button type="button" class="nav-btn" data-tab="departments">Działy</button>
+          <button type="button" class="nav-btn" data-tab="sessions">Sesje</button>
+          <button type="button" class="nav-btn" data-tab="settings">Ustawienia</button>
+        </nav>
       </header>
 
-      <main class="content-wrap" id="viewRoot"></main>
+      <main id="view-root" class="view-root"></main>
     </div>
-  </div>
 
-  <div id="modal" class="modal hidden" onclick="if(event.target===this)Modal.close()">
-    <div id="modalBox" class="modal-box"></div>
-  </div>
-
-  <script src="/core/store.js"></script>
-  <script src="/core/ws.js"></script>
-  <script src="/core/modal.js"></script>
-  <script src="/departments/content-actions.js"></script>
-  <script src="/departments/marketing-view.js"></script>
-  <script src="/sessions/end-slide-editor.js"></script>
-  <script src="/sessions/session-modal.js"></script>
-  <script src="/settings/settings-tabs.js"></script>
-  <script src="/settings/settings-modal.js"></script>
-  <script src="/app.js"></script>
-</body>
+    <script type="module" src="/app.js"></script>
+  </body>
 </html>
