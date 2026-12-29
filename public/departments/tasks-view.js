@@ -6,6 +6,8 @@ const COLUMNS = [
   { id: 'done', title: 'Gotowe' }
 ];
 
+let showAddForm = false;
+
 export function renderTasksView(container, store) {
   if (!container) return;
   const state = store.getState();
@@ -27,33 +29,44 @@ export function renderTasksView(container, store) {
           <h2>Zadania Scrum (notatki)</h2>
           <p class="muted">Sprawy dla ludzi — niezależne od działów AI</p>
         </div>
-        <input
-          type="search"
-          class="input tasks-search"
-          placeholder="Szukaj notatki lub osoby..."
-          value="${escapeHtml(state.drafts.searchQuery || '')}"
-          data-human-search
-        />
+        <div class="tasks-head-actions">
+          <input
+            type="search"
+            class="input tasks-search"
+            placeholder="Szukaj notatki lub osoby..."
+            value="${escapeHtml(state.drafts.searchQuery || '')}"
+            data-human-search
+          />
+          <button type="button" class="btn btn-primary" data-toggle-human-form>
+            ${showAddForm ? 'Zamknij' : '+ Dodaj zadanie'}
+          </button>
+        </div>
       </div>
 
-      <form class="card human-task-form" data-human-form>
-        <div class="human-form-row">
-          <input
-            type="text"
-            name="title"
-            class="input"
-            placeholder="Np. Przygotować raport do banku"
-            required
-          />
-          <input
-            type="text"
-            name="assignee"
-            class="input"
-            placeholder="Kto (opcjonalnie)"
-          />
-          <button type="submit" class="btn btn-primary">Dodaj</button>
-        </div>
-      </form>
+      ${
+        showAddForm
+          ? `
+            <form class="card human-task-form" data-human-form>
+              <div class="human-form-row">
+                <input
+                  type="text"
+                  name="title"
+                  class="input"
+                  placeholder="Np. Przygotować raport do banku"
+                  required
+                />
+                <input
+                  type="text"
+                  name="assignee"
+                  class="input"
+                  placeholder="Kto (opcjonalnie)"
+                />
+                <button type="submit" class="btn btn-primary">Zapisz</button>
+              </div>
+            </form>
+          `
+          : ''
+      }
 
       <div class="scrum-grid">
         ${COLUMNS.map((col) => {
@@ -95,6 +108,11 @@ export function renderTasksView(container, store) {
     </section>
   `;
 
+  container.querySelector('[data-toggle-human-form]')?.addEventListener('click', () => {
+    showAddForm = !showAddForm;
+    renderTasksView(container, store);
+  });
+
   container.querySelector('[data-human-search]')?.addEventListener('input', (e) => {
     store.updateDrafts({ searchQuery: e.target.value });
   });
@@ -103,7 +121,8 @@ export function renderTasksView(container, store) {
     e.preventDefault();
     const fd = new FormData(e.target);
     store.addHumanTask(fd.get('title'), fd.get('assignee'));
-    e.target.reset();
+    showAddForm = false;
+    renderTasksView(container, store);
   });
 
   container.querySelectorAll('[data-move]').forEach((btn) => {
