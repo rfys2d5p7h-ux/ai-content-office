@@ -359,6 +359,22 @@ body {
   gap: 8px;
   margin-top: 10px;
 }
+.tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+
+.tag-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 0.78rem;
+}
+
 
 .grid-3x3-cell {
   aspect-ratio: 1 / 1;
