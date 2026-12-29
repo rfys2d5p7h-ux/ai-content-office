@@ -7,7 +7,9 @@ import { openPhonePreview } from './views/phone-preview.js';
 
 const viewRoot = document.getElementById('view-root');
 const wsBadge = document.querySelector('[data-ws-status]');
-const notifBadge = document.querySelector('[data-notif-count]');
+const sidebar = document.querySelector('[data-sidebar]');
+const backdrop = document.querySelector('[data-sidebar-backdrop]');
+
 let voicesCache = {
   pl_female: { label: 'Polski (kobieta, naturalny)' },
   pl_male: { label: 'Polski (mężczyzna, reklama)' },
@@ -16,67 +18,86 @@ let voicesCache = {
   en_clear: { label: 'English (neutral)' }
 };
 let statusBanner = '';
+let store;
+
+function setSidebarOpen(open) {
+  sidebar?.classList.toggle('is-open', Boolean(open));
+  backdrop?.classList.toggle('is-open', Boolean(open));
+}
+
+async function requestJson(source, url, options) {
+  try {
+    const r = await fetch(url, options);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const msg = data.error || `HTTP ${r.status}`;
+      store?.pushClientError(source, msg, url);
+      throw new Error(msg);
+    }
+    return data;
+  } catch (e) {
+    store?.pushClientError(source, e.message || 'Błąd sieci', url);
+    throw e;
+  }
+}
 
 const api = {
-  async getState() {
-    const r = await fetch('/api/state');
-    if (!r.ok) throw new Error('Błąd pobierania stanu');
-    return r.json();
-  },
+  getState: () => requestJson('API:state', '/api/state'),
   async getVoices() {
-    const r = await fetch('/api/voices');
-    if (r.ok) voicesCache = await r.json();
+    try {
+      const r = await fetch('/api/voices');
+      if (r.ok) voicesCache = await r.json();
+    } catch (e) {
+      store?.pushClientError('API:voices', e.message);
+    }
     return voicesCache;
   },
-  async createVideoSession(fd) {
-    const r = await fetch('/api/sessions/video', { method: 'POST', body: fd });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Błąd wideo');
-    return data;
-  },
-  async createSlideshowSession(fd) {
-    const r = await fetch('/api/sessions/slideshow', { method: 'POST', body: fd });
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || 'Błąd pokazu slajdów');
-    return data;
-  },
-  async submitSessionDecision(id, payload) {
-    const r = await fetch(`/api/sessions/${encodeURIComponent(id)}/decision`, {
+  createVideoSession: (fd) => requestJson('API:video', '/api/sessions/video', { method: 'POST', body: fd }),
+  createSlideshowSession: (fd) => requestJson('API:slideshow', '/api/sessions/slideshow', { method: 'POST', body: fd }),
+  submitSessionDecision: (id, payload) =>
+    requestJson('API:decision', `/api/sessions/${encodeURIComponent(id)}/decision`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
-    });
-    if (!r.ok) throw new Error('Błąd zapisu decyzji');
-    return r.json();
-  },
+    }),
   async refreshAnalytics() {
-    const r = await fetch('/api/analytics/refresh', { method: 'POST' });
-    if (r.ok) return r.json();
-    return null;
+    try {
+      const r = await fetch('/api/analytics/refresh', { method: 'POST' });
+      if (!r.ok) {
+        store?.pushClientError('API:analytics', `HTTP ${r.status}`);
+        return null;
+      }
+      return r.json();
+    } catch (e) {
+      store?.pushClientError('API:analytics', e.message);
+      return null;
+    }
   },
-  async connectIntegration(provider, payload) {
-    const r = await fetch(`/api/integrations/${encodeURIComponent(provider)}/connect`, {
+  connectIntegration: (provider, payload) =>
+    requestJson(`API:${provider}`, `/api/integrations/${encodeURIComponent(provider)}/connect`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
-    });
-    if (!r.ok) throw new Error('Błąd połączenia');
-    return r.json();
-  },
-  async disconnectIntegration(provider) {
-    const r = await fetch(`/api/integrations/${encodeURIComponent(provider)}/disconnect`, { method: 'POST' });
-    if (!r.ok) throw new Error('Błąd rozłączenia');
-    return r.json();
-  },
+    }),
+  disconnectIntegration: (provider) =>
+    requestJson(`API:${provider}`, `/api/integrations/${encodeURIComponent(provider)}/disconnect`, { method: 'POST' }),
   async previewTts(payload) {
-    const r = await fetch('/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!r.ok) return null;
-    const d = await r.json();
-    return d?.url || null;
+    try {
+      const r = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        store?.pushClientError('API:tts', d.error || `HTTP ${r.status}`);
+        return null;
+      }
+      return d?.url || null;
+    } catch (e) {
+      store?.pushClientError('API:tts', e.message);
+      return null;
+    }
   }
 };
 
@@ -97,12 +118,17 @@ const settingsActions = {
     await api.disconnectIntegration(provider);
     store.setDb(await api.getState());
     notify('Rozłączono integrację.');
+  },
+  onClearClientErrors: () => {
+    store.clearClientErrors();
+    notify('Wyczyszczono lokalne logi błędów.');
   }
 };
 
 async function openDept(deptId) {
   store.setDepartment(deptId);
   store.setTab('departments');
+  setSidebarOpen(false);
   if (deptId === 'analytics') {
     const res = await api.refreshAnalytics();
     if (res?.sessions) store.setDb(await api.getState());
@@ -111,7 +137,7 @@ async function openDept(deptId) {
 
 const handlers = {
   openDept,
-  openTab: (tab) => store.setTab(tab),
+  openTab: (tab) => { store.setTab(tab); setSidebarOpen(false); },
   notify,
   rerender: () => render(store.getState()),
   openPreview: (session) => openPhonePreview(session, store, api, voicesCache, notify),
@@ -133,7 +159,6 @@ function render(state) {
     b.classList.toggle('is-active', state.activeTab === 'departments' && b.dataset.deptNav === state.selectedDepartmentId);
   });
   if (wsBadge) wsBadge.textContent = state.connected ? 'Na żywo' : 'Offline';
-  if (notifBadge) notifBadge.textContent = String((state.db.errorLogs || []).length + (state.db.sessions || []).filter((s) => s.status === 'pending_approval').length);
 
   viewRoot.innerHTML = `${statusBanner ? `<div class="status-banner">${escapeHtml(statusBanner)}</div>` : ''}<div id="view-slot"></div>`;
   const slot = document.getElementById('view-slot');
@@ -145,33 +170,51 @@ function render(state) {
   else renderDashboardView(slot, state, handlers);
 }
 
-const store = createStore(render);
+store = createStore(render);
 
-document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => store.setTab(b.dataset.tab)));
+window.addEventListener('error', (e) => {
+  store.pushClientError('Browser:error', e.message || 'Błąd skryptu', e.filename ? `${e.filename}:${e.lineno}` : '');
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const reason = e.reason;
+  store.pushClientError('Browser:promise', reason?.message || String(reason || 'Promise rejected'), reason?.stack || '');
+});
+
+document.querySelector('[data-menu-toggle]')?.addEventListener('click', () => {
+  setSidebarOpen(!sidebar?.classList.contains('is-open'));
+});
+backdrop?.addEventListener('click', () => setSidebarOpen(false));
+
+document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+  store.setTab(b.dataset.tab);
+  setSidebarOpen(false);
+}));
 document.querySelectorAll('[data-dept-nav]').forEach((b) => b.addEventListener('click', () => openDept(b.dataset.deptNav)));
 document.querySelector('[data-global-search]')?.addEventListener('input', (e) => {
   store.updateDrafts({ searchQuery: e.target.value });
   if (store.getState().activeTab !== 'tasks') store.setTab('tasks');
 });
-document.querySelector('[data-reset-local]')?.addEventListener('click', () => {
-  localStorage.removeItem('studiopro_pl_state_v3');
-  location.reload();
-});
-document.querySelectorAll('[data-open-notifications]').forEach((b) => b.addEventListener('click', () => store.setTab('settings')));
 
 function connectWebSocket() {
   const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
   ws.addEventListener('open', () => store.setConnected(true));
-  ws.addEventListener('close', () => { store.setConnected(false); setTimeout(connectWebSocket, 2500); });
+  ws.addEventListener('close', () => {
+    store.setConnected(false);
+    store.pushClientError('WebSocket', 'Rozłączono z serwerem — ponawiam połączenie');
+    setTimeout(connectWebSocket, 2500);
+  });
   ws.addEventListener('message', (e) => {
     try {
       const msg = JSON.parse(e.data);
       if (msg?.type === 'state' && msg.data) store.setDb(msg.data);
-    } catch {}
+    } catch (err) {
+      store.pushClientError('WebSocket:parse', err.message);
+    }
   });
 }
 
 (async function bootstrap() {
+  setSidebarOpen(false);
   render(store.getState());
   try {
     const [dbState] = await Promise.all([api.getState(), api.getVoices()]);
