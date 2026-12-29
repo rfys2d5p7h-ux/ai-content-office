@@ -29,6 +29,7 @@ let voicesCache = {
 let statusBanner = '';
 let studioGridSlot = 'title';
 let reviewGridSlot = 'title';
+let activeScrumDetailId = null;
 const reviewDrafts = new Map();
 
 const api = {
@@ -113,6 +114,19 @@ function normalizeLayout(raw) {
   };
 }
 
+function getEffectiveStatus(session) {
+  if (session?.publishedAt || session?.status === 'published') return 'published';
+  if (session?.approvedForPublish || session?.status === 'approved_unpublished') {
+    return 'approved_unpublished';
+  }
+  return session?.status || 'processing';
+}
+
+function getStatusLabel(status) {
+  if (status === 'approved_unpublished') return 'zaakceptowane, nie opublikowane';
+  return STATUS_LABELS[status] || status;
+}
+
 function buildTags(session, draft) {
   if (Array.isArray(draft?.tags) && draft.tags.length) return draft.tags;
   const rawList = [
@@ -191,26 +205,196 @@ function getReviewDraft(session, storeDrafts) {
 async function copyToClipboard(text) {
   try {
     await navigator.clipboard.writeText(text);
-    setBanner('Skopiowano tagi do schowka.');
+    setBanner('Skopiowano do schowka.');
   } catch {
     setBanner('Nie udało się skopiować automatycznie.');
   }
 }
 
-const actions = {
-  voices: voicesCache,
-  onConnectIntegration: async (provider, payload) => {
-    await api.connectIntegration(provider, payload);
-    store.setDb(await api.getState());
-    setBanner('Zapisano integrację.');
-  },
-  onDisconnectIntegration: async (provider) => {
-    await api.disconnectIntegration(provider);
-    store.setDb(await api.getState());
-    setBanner('Rozłączono integrację.');
-  },
-  onPreviewTts: (payload) => api.previewTts(payload)
-};
+function getStoriesUrl(session) {
+  return session?.variants?.shortsUrl || session?.variants?.storiesUrl || session?.videoUrl || '';
+}
+
+function getFeedUrl(session) {
+  return session?.variants?.reelsUrl || session?.variants?.feedUrl || session?.videoUrl || '';
+}
+
+function renderScrumBoard(sessions, storeDrafts) {
+  const columns = [
+    { key: 'review', title: 'Do sprawdzenia', match: (st) => ['processing', 'pending_approval', 'compiling', 'rework'].includes(st) },
+    { key: 'approved', title: 'zaakceptowane, nie opublikowane', match: (st) => st === 'approved_unpublished' },
+    { key: 'published', title: 'Opublikowane', match: (st) => st === 'published' }
+  ];
+
+  const detailSession = sessions.find((s) => s.id === activeScrumDetailId) || null;
+  const detailTags = detailSession ? buildTags(detailSession, reviewDrafts.get(detailSession.id)) : [];
+
+  return `
+    <div class="card scrum-card">
+      <div class="card-head">
+        <h3>Tablica Scrum treści</h3>
+        <span class="badge">${sessions.length}</span>
+      </div>
+      <div class="scrum-grid">
+        ${columns
+          .map((col) => {
+            const items = sessions.filter((s) => col.match(getEffectiveStatus(s)));
+            return `
+              <div class="scrum-col">
+                <div class="scrum-col-head">
+                  <strong>${col.title}</strong>
+                  <span class="badge">${items.length}</span>
+                </div>
+                <div class="scrum-col-body">
+                  ${
+                    items.length
+                      ? items
+                          .map((s) => {
+                            const st = getEffectiveStatus(s);
+                            return `
+                              <div class="scrum-note">
+                                <div class="task-main">
+                                  <strong>${escapeHtml(s.headline || s.title || s.id)}</strong>
+                                  <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+                                  ${s.price ? `<span class="muted small-meta">Cena: ${escapeHtml(s.price)}</span>` : ''}
+                                </div>
+                                <div class="scrum-note-actions">
+                                  <button type="button" class="btn btn-sm" data-scrum-details="${escapeHtml(s.id)}">Szczegóły</button>
+                                  ${
+                                    st === 'approved_unpublished'
+                                      ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>`
+                                      : `<button type="button" class="btn btn-sm" data-open-review="${escapeHtml(s.id)}">Sprawdź</button>`
+                                  }
+                                </div>
+                              </div>
+                            `;
+                          })
+                          .join('')
+                      : '<div class="muted small-meta">Brak kart</div>'
+                  }
+                </div>
+              </div>
+            `;
+          })
+          .join('')}
+      </div>
+
+      ${
+        detailSession
+          ? `
+            <div class="scrum-detail-box">
+              <div class="row-between">
+                <strong>Szczegóły: ${escapeHtml(detailSession.headline || detailSession.title)}</strong>
+                <button type="button" class="btn btn-ghost btn-sm" data-close-scrum-details>Zamknij</button>
+              </div>
+              <p class="muted small-meta">${escapeHtml(detailSession.caption || 'Brak opisu')}</p>
+              <p class="small-meta"><strong>Słowa kluczowe:</strong> ${escapeHtml(detailSession.keywords || '—')} · <strong>Cena:</strong> ${escapeHtml(detailSession.price || '—')}</p>
+              <p class="small-meta"><strong>Tagi:</strong> ${escapeHtml(detailTags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ') || '—')}</p>
+              <div class="form-row-2">
+                <div>
+                  <span class="field-label">Relacja / Stories (9:16)</span>
+                  ${getStoriesUrl(detailSession) ? `<video controls playsinline class="session-video" src="${escapeHtml(getStoriesUrl(detailSession))}"></video>` : '<span class="muted small-meta">Brak</span>'}
+                </div>
+                <div>
+                  <span class="field-label">Aktualności / Feed (4:5)</span>
+                  ${getFeedUrl(detailSession) ? `<video controls playsinline class="session-video" src="${escapeHtml(getFeedUrl(detailSession))}"></video>` : '<span class="muted small-meta">Brak</span>'}
+                </div>
+              </div>
+            </div>
+          `
+          : ''
+      }
+    </div>
+  `;
+}
+
+function bindScrumActions(root, state) {
+  root.querySelectorAll('[data-scrum-details]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeScrumDetailId = btn.dataset.scrumDetails;
+      render(state);
+    });
+  });
+
+  root.querySelector('[data-close-scrum-details]')?.addEventListener('click', () => {
+    activeScrumDetailId = null;
+    render(state);
+  });
+
+  root.querySelectorAll('[data-open-review]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.setSession(btn.dataset.openReview);
+      store.setTab('sessions');
+    });
+  });
+
+  root.querySelectorAll('[data-publish-session]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.publishSession;
+      const session = (state.db.sessions || []).find((s) => s.id === id);
+      const draft = session ? getReviewDraft(session, state.drafts) : null;
+      await api.submitSessionDecision(id, {
+        decision: 'publish',
+        headline: draft?.headline || session?.headline || '',
+        caption: draft?.caption || session?.caption || '',
+        keywords: draft?.keywords || session?.keywords || '',
+        price: draft?.price || session?.price || '',
+        endSlideSec: draft?.endSlideSec || session?.endSlideSec || 4,
+        endSlideText: draft?.endSlideText || session?.endSlideText || '',
+        endSlideLayout: normalizeLayout(draft?.endSlideLayout || session?.endSlideLayout),
+        voicePreset: draft?.voicePreset || state.drafts.voicePreset,
+        musicUrl: draft?.musicUrl || state.drafts.musicUrl
+      });
+      store.setDb(await api.getState());
+      setBanner('Opublikowano materiał.');
+    });
+  });
+}
+
+function renderGotoweTresci(sessions) {
+  const ready = sessions.filter((s) =>
+    ['approved_unpublished', 'published', 'pending_approval'].includes(getEffectiveStatus(s))
+  );
+
+  return `
+    <div class="card">
+      <div class="card-head">
+        <h3>Gotowe treści</h3>
+        <span class="badge">${ready.length}</span>
+      </div>
+      ${
+        ready.length
+          ? `
+            <div class="ready-list">
+              ${ready
+                .map((s) => {
+                  const st = getEffectiveStatus(s);
+                  const url = getStoriesUrl(s) || getFeedUrl(s);
+                  const tags = buildTags(s, reviewDrafts.get(s.id));
+                  return `
+                    <div class="ready-item">
+                      ${url ? `<video controls playsinline class="session-video" src="${escapeHtml(url)}"></video>` : ''}
+                      <div class="row-between">
+                        <strong>${escapeHtml(s.headline || s.title || s.id)}</strong>
+                        <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+                      </div>
+                      <p class="muted small-meta">${escapeHtml(s.caption || 'Brak opisu')}</p>
+                      <p class="small-meta"><strong>Tagi:</strong> ${escapeHtml(tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</p>
+                      <div class="btn-row">
+                        <button type="button" class="btn btn-sm" data-open-review="${escapeHtml(s.id)}">Edytuj / Sprawdź</button>
+                        <button type="button" class="btn btn-sm" data-go-marketing="${escapeHtml(s.id)}">W marketingu</button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          `
+          : '<p class="muted small-meta">Brak gotowych materiałów. Utwórz wideo lub pokaz slajdów powyżej.</p>'
+      }
+    </div>
+  `;
+}
 
 function renderContentStudio(drafts) {
   const voiceOptions = Object.entries(voicesCache)
@@ -400,6 +584,60 @@ function renderContentStudio(drafts) {
   };
 }
 
+function renderMarketingDepartment(state) {
+  const sessions = Array.isArray(state.db.sessions) ? state.db.sessions : [];
+  const approved = sessions.filter((s) =>
+    ['approved_unpublished', 'published'].includes(getEffectiveStatus(s))
+  );
+
+  if (!approved.length) {
+    return `<div class="card"><p class="muted">Brak zatwierdzonych postów w dziale Marketing. Najpierw zaakceptuj materiał w zakładce Sesje.</p></div>`;
+  }
+
+  return `
+    <div class="ready-list">
+      ${approved
+        .map((s) => {
+          const st = getEffectiveStatus(s);
+          const draft = reviewDrafts.get(s.id);
+          const tags = buildTags(s, draft);
+          const hashtags = tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ');
+          const storiesUrl = getStoriesUrl(s);
+          const feedUrl = getFeedUrl(s);
+
+          return `
+            <div class="card">
+              <div class="row-between">
+                <strong>${escapeHtml(s.headline || s.title || s.id)}</strong>
+                <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+              </div>
+              <p class="small-meta"><strong>Opis:</strong> ${escapeHtml(draft?.caption || s.caption || '—')}</p>
+              <p class="small-meta"><strong>Słowa kluczowe:</strong> ${escapeHtml(draft?.keywords || s.keywords || '—')}</p>
+              <div class="tags-wrap">
+                ${tags.map((t) => `<span class="tag-chip">#${escapeHtml(t.replace(/\s+/g, ''))}</span>`).join('')}
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" data-copy-text="${escapeHtml(hashtags)}">Kopiuj tagi</button>
+                ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
+              </div>
+              <div class="form-row-2">
+                <div>
+                  <span class="field-label">Relacja Instagram (9:16)</span>
+                  ${storiesUrl ? `<video controls playsinline class="session-video" src="${escapeHtml(storiesUrl)}"></video>` : '<span class="muted small-meta">Brak wideo</span>'}
+                </div>
+                <div>
+                  <span class="field-label">Aktualności / Feed (4:5)</span>
+                  ${feedUrl ? `<video controls playsinline class="session-video" src="${escapeHtml(feedUrl)}"></video>` : '<span class="muted small-meta">Brak wideo</span>'}
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
 function renderDashboard(container, state) {
   const { db } = state;
   const departments = Array.isArray(db.departments) ? db.departments : [];
@@ -412,7 +650,10 @@ function renderDashboard(container, state) {
       <div class="kpi-grid">
         ${departments
           .map((d, i) => {
-            const count = sessions.filter((s) => (s.departmentId || 'content') === d.id).length;
+            const count =
+              d.id === 'marketing'
+                ? sessions.filter((s) => ['approved_unpublished', 'published'].includes(getEffectiveStatus(s))).length
+                : sessions.filter((s) => (s.departmentId || 'content') === d.id).length;
             return `
               <button type="button" class="kpi-card ${kpiColors[i % kpiColors.length]}" data-dept="${escapeHtml(d.id)}">
                 <span class="kpi-title">${escapeHtml(d.name)}</span>
@@ -422,6 +663,8 @@ function renderDashboard(container, state) {
           })
           .join('')}
       </div>
+
+      ${renderScrumBoard(sessions, state.drafts)}
 
       <div class="card">
         <h3>Ostatnia aktywność</h3>
@@ -446,6 +689,7 @@ function renderDashboard(container, state) {
     </section>
   `;
 
+  bindScrumActions(container, state);
   container.querySelectorAll('[data-dept]').forEach((btn) => {
     btn.addEventListener('click', () => {
       store.setDepartment(btn.dataset.dept);
@@ -458,7 +702,19 @@ function renderDepartments(container, state) {
   const { db, selectedDepartmentId } = state;
   const departments = Array.isArray(db.departments) ? db.departments : [];
   const activeDeptId = selectedDepartmentId || departments[0]?.id || 'content';
-  const studio = activeDeptId === 'content' ? renderContentStudio(state.drafts) : null;
+  const sessions = Array.isArray(db.sessions) ? db.sessions : [];
+
+  let bodyHtml = '';
+  let studio = null;
+
+  if (activeDeptId === 'content') {
+    studio = renderContentStudio(state.drafts);
+    bodyHtml = `${studio.html}${renderGotoweTresci(sessions)}`;
+  } else if (activeDeptId === 'marketing') {
+    bodyHtml = renderMarketingDepartment(state);
+  } else {
+    bodyHtml = `<div class="card"><p class="muted">${escapeHtml(db.departmentReports?.[activeDeptId]?.summary || 'Brak aktywnych zadań dla tego działu.')}</p></div>`;
+  }
 
   container.innerHTML = `
     <section class="panel">
@@ -473,12 +729,7 @@ function renderDepartments(container, state) {
           )
           .join('')}
       </div>
-
-      ${
-        studio
-          ? studio.html
-          : `<div class="card"><p class="muted">${escapeHtml(db.departmentReports?.[activeDeptId]?.summary || 'Brak aktywnych zadań dla tego działu.')}</p></div>`
-      }
+      ${bodyHtml}
     </section>
   `;
 
@@ -486,13 +737,31 @@ function renderDepartments(container, state) {
     btn.addEventListener('click', () => store.setDepartment(btn.dataset.pickDept));
   });
   studio?.bind(container, state);
+  bindScrumActions(container, state);
+
+  container.querySelectorAll('[data-open-review]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.setSession(btn.dataset.openReview);
+      store.setTab('sessions');
+    });
+  });
+  container.querySelectorAll('[data-go-marketing]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.setSession(btn.dataset.goMarketing);
+      store.setDepartment('marketing');
+      store.setTab('departments');
+    });
+  });
+  container.querySelectorAll('[data-copy-text]').forEach((btn) => {
+    btn.addEventListener('click', () => copyToClipboard(btn.dataset.copyText));
+  });
 }
 
 function renderSessions(container, state) {
   const { db, drafts, selectedSessionId } = state;
   const sessions = Array.isArray(db.sessions) ? db.sessions : [];
   const current = sessions.find((s) => s.id === selectedSessionId) || sessions[0] || null;
-  const previewUrl = current?.variants?.shortsUrl || current?.videoUrl || '';
+  const previewUrl = current ? getStoriesUrl(current) || getFeedUrl(current) : '';
   const draft = current ? getReviewDraft(current, drafts) : null;
   const musicOptions = current?.musicOptions?.length ? current.musicOptions : DEFAULT_MUSIC;
 
@@ -505,26 +774,30 @@ function renderSessions(container, state) {
     : null;
 
   const hashtagText = draft ? draft.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ') : '';
+  const currentStatus = current ? getEffectiveStatus(current) : 'processing';
 
   container.innerHTML = `
     <section class="panel">
+      ${renderScrumBoard(sessions, drafts)}
+
       <div class="card">
         <h3>Sesje do sprawdzenia</h3>
         <ul class="task-list">
           ${
             sessions.length
               ? sessions
-                  .map(
-                    (s) => `
+                  .map((s) => {
+                    const st = getEffectiveStatus(s);
+                    return `
                       <li class="task-row ${current && s.id === current.id ? 'is-selected' : ''}">
                         <div class="task-main">
                           <strong>${escapeHtml(s.headline || s.title || s.id)}</strong>
-                          <span class="muted">${escapeHtml(STATUS_LABELS[s.status] || s.status)}</span>
+                          <span class="muted">${escapeHtml(getStatusLabel(st))}</span>
                         </div>
                         <button type="button" class="btn btn-sm" data-select-session="${escapeHtml(s.id)}">Otwórz</button>
                       </li>
-                    `
-                  )
+                    `;
+                  })
                   .join('')
               : '<li class="muted">Brak sesji.</li>'
           }
@@ -537,7 +810,7 @@ function renderSessions(container, state) {
             <div class="card">
               <div class="row-between">
                 <h3>Sprawdzenie i zatwierdzenie</h3>
-                <span class="status-pill status-${escapeHtml(current.status)}">${escapeHtml(STATUS_LABELS[current.status] || current.status)}</span>
+                <span class="status-pill status-${escapeHtml(currentStatus)}">${escapeHtml(getStatusLabel(currentStatus))}</span>
               </div>
 
               ${previewUrl ? `<video controls playsinline class="session-video" src="${escapeHtml(previewUrl)}"></video>` : ''}
@@ -551,7 +824,7 @@ function renderSessions(container, state) {
 
                 <div class="form-row-2">
                   <div>
-                    <label class="field-label">Cena</label>
+                    <label class="field-label">Cena (na slajd końcowy)</label>
                     <input type="text" name="price" class="input" value="${escapeHtml(draft.price)}" />
                   </div>
                   <div>
@@ -629,7 +902,8 @@ function renderSessions(container, state) {
                 </div>
 
                 <div class="btn-row">
-                  <button type="button" class="btn btn-primary btn-sm" data-decision="approve">Zatwierdź i kompiluj</button>
+                  <button type="button" class="btn btn-primary btn-sm" data-decision="approve">Zatwierdź (nie opublikowane)</button>
+                  ${currentStatus === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(current.id)}">Opublikuj</button>` : ''}
                   <button type="button" class="btn btn-ghost btn-sm" data-decision="rework">Poprawka</button>
                 </div>
               </form>
@@ -640,6 +914,7 @@ function renderSessions(container, state) {
     </section>
   `;
 
+  bindScrumActions(container, state);
   container.querySelectorAll('[data-select-session]').forEach((btn) => {
     btn.addEventListener('click', () => store.setSession(btn.dataset.selectSession));
   });
@@ -703,8 +978,9 @@ function renderSessions(container, state) {
       btn.addEventListener('click', async () => {
         syncFormToDraft();
         const suggestedTags = buildTags(current, draft);
+        const decision = btn.dataset.decision;
         await api.submitSessionDecision(current.id, {
-          decision: btn.dataset.decision,
+          decision,
           headline: draft.headline,
           keywords: draft.keywords,
           suggestedTags,
@@ -722,7 +998,11 @@ function renderSessions(container, state) {
           endSlideLayout: normalizeLayout(draft.endSlideLayout)
         });
         store.setDb(await api.getState());
-        setBanner(btn.dataset.decision === 'approve' ? 'Wysłano do kompilacji.' : 'Odesłano do poprawy.');
+        setBanner(
+          decision === 'approve'
+            ? 'Zapisano: zaakceptowane, nie opublikowane.'
+            : 'Odesłano do poprawy.'
+        );
       });
     });
   }
