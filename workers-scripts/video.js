@@ -76,13 +76,44 @@ module.exports = async function run(ctx) {
   );
   const slideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
 
-  const effectiveMusicUrl = musicEnabled === false ? null : musicUrl;
-  const musicFile = effectiveMusicUrl
-    ? ctx.tools.path.join(ctx.tools.root, effectiveMusicUrl.replace(/^\//, ''))
-    : null;
-  const hasMusic = Boolean(musicFile && ctx.tools.fs.existsSync(musicFile));
+  function resolveMusicFile(url) {
+    if (!url) return null;
+    const cleanRel = String(url).replace(/^\/+/, '');
+    const candidates = [
+      ctx.tools.path.join(ctx.tools.root, cleanRel),
+      ctx.tools.path.join(ctx.tools.root, 'public', cleanRel),
+      ctx.tools.path.join(ctx.tools.outputsDir, ctx.tools.path.basename(cleanRel))
+    ];
+    return candidates.find((p) => ctx.tools.fs.existsSync(p)) || null;
+  }
 
-  async function renderVariant(w, h, outPath, bottomY) {
+  const effectiveMusicUrl = musicEnabled === false ? null : musicUrl;
+  const musicFile = effectiveMusicUrl ? resolveMusicFile(effectiveMusicUrl) : null;
+  const hasMusic = Boolean(musicFile);
+
+  if (musicEnabled && !hasMusic) {
+    ctx.log(`Uwaga: nie znaleziono pliku muzyki (${effectiveMusicUrl || 'brak'})`);
+  }
+
+  async function hasInputAudio(filePath) {
+    if (typeof ctx.tools.execFFprobe === 'function') {
+      try {
+        const out = await ctx.tools.execFFprobe([
+          '-v', 'error',
+          '-select_streams', 'a:0',
+          '-show_entries', 'stream=codec_type',
+          '-of', 'csv=p=0',
+          filePath
+        ]);
+        return String(out || '').trim().includes('audio');
+      } catch {}
+    }
+    return true;
+  }
+
+  const origHasAudio = !muteOriginalAudio && (await hasInputAudio(inputPath));
+
+  async function runMainRender(w, h, outPath, bottomY, includeOriginalAudio) {
     const vf = [
       `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`,
       subtitles && hasFont && headline
@@ -99,24 +130,25 @@ module.exports = async function run(ctx) {
     const mainArgs = ['-y', '-i', inputPath];
     const filters = [`[0:v]${vf}[v]`];
     const audioTracks = [];
+    let inputIndex = 1;
 
-    if (!muteOriginalAudio) {
-      filters.push('[0:a]volume=1.0[oa]');
+    if (includeOriginalAudio) {
+      filters.push('[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[oa]');
       audioTracks.push('[oa]');
     }
 
     if (voicePath) {
-      const idx = mainArgs.length / 2;
       mainArgs.push('-i', voicePath);
-      filters.push(`[${idx}:a]volume=1.15[va]`);
+      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.15[va]`);
       audioTracks.push('[va]');
+      inputIndex += 1;
     }
 
     if (hasMusic) {
-      const idx = mainArgs.length / 2;
       mainArgs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push(`[${idx}:a]volume=${voicePath ? '0.22' : '0.45'}[ma]`);
+      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=${voicePath ? '0.22' : '0.45'}[ma]`);
       audioTracks.push('[ma]');
+      inputIndex += 1;
     }
 
     if (audioTracks.length > 1) {
@@ -125,14 +157,14 @@ module.exports = async function run(ctx) {
         '-filter_complex', filters.join(';'),
         '-map', '[v]', '-map', '[aout]',
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
-        '-c:a', 'aac', '-shortest', mainFile
+        '-c:a', 'aac', '-b:a', '128k', '-shortest', mainFile
       );
     } else if (audioTracks.length === 1) {
       mainArgs.push(
         '-filter_complex', filters.join(';'),
         '-map', '[v]', '-map', audioTracks[0],
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
-        '-c:a', 'aac', '-shortest', mainFile
+        '-c:a', 'aac', '-b:a', '128k', '-shortest', mainFile
       );
     } else {
       mainArgs.push(
@@ -141,6 +173,7 @@ module.exports = async function run(ctx) {
         '-an', mainFile
       );
     }
+
     await ctx.tools.execFFmpeg(mainArgs);
 
     if (!hasEndSlide) {
@@ -152,50 +185,76 @@ module.exports = async function run(ctx) {
     const endClip = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-${w}x${h}-end.mp4`);
     tempFiles.push(endClip);
 
-    const endFilters = [
+    const endChains = [
       `[0:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,format=yuv420p`
     ];
-    let endVLabel = '0:v';
     if (hasFont) {
-      const chains = [];
+      const draws = [];
       if (headline) {
         const p = gridExpr(layout.title);
-        chains.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}et`, headline)}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`);
+        draws.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}et`, headline)}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`);
       }
       if (price) {
         const p = gridExpr(layout.price);
-        chains.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ep`, `Cena: ${price}`)}':fontcolor=yellow:fontsize=42:box=1:boxcolor=black@0.85:boxborderw=14:x=${p.x}:y=${p.y}`);
+        draws.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ep`, `Cena: ${price}`)}':fontcolor=yellow:fontsize=42:box=1:boxcolor=black@0.85:boxborderw=14:x=${p.x}:y=${p.y}`);
       }
       if (endSlideText) {
         const p = gridExpr(layout.cta);
-        chains.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ec`, endSlideText)}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`);
+        draws.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ec`, endSlideText)}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`);
       }
-      endFilters[0] = chains.length ? `${endFilters[0]},${chains.join(',')}[ev]` : `${endFilters[0]}[ev]`;
-      endVLabel = '[ev]';
+      if (draws.length) {
+        endChains[0] = `${endChains[0]},${draws.join(',')}`;
+      }
     }
+    endChains[0] = `${endChains[0]}[ev]`;
 
     const endAudioArgs = hasMusic
       ? ['-stream_loop', '-1', '-i', musicFile]
       : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo'];
 
-    const endCmd = [
-      '-y', '-loop', '1', '-t', String(slideSec), '-i', endPath,
-      ...endAudioArgs, '-t', String(slideSec)
+    const endFilters = [
+      ...endChains,
+      '[1:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo[ea]'
     ];
-    if (endVLabel !== '0:v') {
-      endCmd.push('-filter_complex', endFilters.join(';'), '-map', endVLabel);
-    } else {
-      endCmd.push('-map', '0:v');
-    }
-    endCmd.push('-map', '1:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest', endClip);
-    await ctx.tools.execFFmpeg(endCmd);
 
     await ctx.tools.execFFmpeg([
-      '-y', '-i', mainFile, '-i', endClip,
-      '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
-      '-map', '[v]', '-map', '[a]',
-      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', outPath
+      '-y', '-loop', '1', '-t', String(slideSec), '-i', endPath,
+      ...endAudioArgs, '-t', String(slideSec),
+      '-filter_complex', endFilters.join(';'),
+      '-map', '[ev]', '-map', '[ea]',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-b:a', '128k', '-shortest',
+      endClip
     ]);
+
+    const mainHasAudio = includeOriginalAudio || Boolean(voicePath) || hasMusic;
+    if (mainHasAudio) {
+      await ctx.tools.execFFmpeg([
+        '-y', '-i', mainFile, '-i', endClip,
+        '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
+        '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-b:a', '128k', outPath
+      ]);
+    } else {
+      await ctx.tools.execFFmpeg([
+        '-y', '-i', mainFile, '-i', endClip,
+        '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0[v]',
+        '-map', '[v]', '-an',
+        '-c:v', 'libx264', '-preset', 'ultrafast', outPath
+      ]);
+    }
+  }
+
+  async function renderVariant(w, h, outPath, bottomY) {
+    try {
+      await runMainRender(w, h, outPath, bottomY, origHasAudio);
+    } catch (e) {
+      if (origHasAudio) {
+        ctx.log('Retry bez oryginalnego audio: ' + e.message);
+        await runMainRender(w, h, outPath, bottomY, false);
+      } else {
+        throw e;
+      }
+    }
   }
 
   let shortsUrl = videoUrl;
