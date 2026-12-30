@@ -50,6 +50,13 @@ export function getStatusLabel(status) {
   return STATUS_LABELS[status] || status || 'Gotowe';
 }
 
+export function hasRenderedVariants(session) {
+  const shorts = session?.variants?.shortsUrl;
+  const reels = session?.variants?.reelsUrl;
+  const orig = session?.videoUrl;
+  return Boolean((shorts && shorts !== orig) || (reels && reels !== orig) || session?.slideshow?.mp4Url);
+}
+
 export function getStoriesUrl(session) {
   return session?.variants?.shortsUrl || session?.slideshow?.mp4Url || session?.videoUrl || '';
 }
