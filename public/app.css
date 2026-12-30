@@ -84,3 +84,8 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background:
   .sidebar.is-open { transform: translateX(0); }
   .sidebar-backdrop.is-open { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.58); z-index: 35; }
 }
+@media (max-width: 600px) {
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .kpi-card { padding: 12px; }
+  .kpi-value { font-size: 1.35rem; }
+}
