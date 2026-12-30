@@ -12,6 +12,7 @@ module.exports = async function run(ctx) {
     width = 1080,
     height = 1350,
     durationSec = 12,
+    musicEnabled = true,
     musicUrl
   } = ctx.task.payload;
 
@@ -28,16 +29,18 @@ module.exports = async function run(ctx) {
     index: i + 1,
     fileName: p.fileName,
     url: p.url,
-    text: slideTexts[i] || (i === 0 ? headline : caption) || headline || `Слайд ${i + 1}`
+    text: slideTexts[i] || (i === 0 ? headline : caption) || headline || `Slajd ${i + 1}`
   }));
+
+  const effectiveMusicUrl = musicEnabled === false ? null : (musicUrl || null);
 
   if (stage === 'preview') {
     ctx.progress(100);
     return {
-      summary: `Превью: ${slides.length} слайдов (${xfadeType})`,
+      summary: `Podgląd: ${slides.length} slajdów (${xfadeType})`,
       slideshow: {
         width: w, height: h, durationSec: totalSec, transition: xfadeType,
-        slides, musicUrl: musicUrl || null, mp4Url: null, gifUrl: null
+        slides, musicEnabled: musicEnabled !== false, musicUrl: effectiveMusicUrl, mp4Url: null, gifUrl: null
       }
     };
   }
@@ -52,7 +55,7 @@ module.exports = async function run(ctx) {
   const hasFont = ctx.tools.fs.existsSync(fontFile);
   const esc = (p) => String(p).replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
 
-  ctx.log(`Компилирую MP4 (${xfadeType}) и GIF 600x600...`);
+  ctx.log(`Kompiluję MP4 (${xfadeType}) i GIF 600x600...`);
   ctx.progress(30);
 
   const inputs = [];
@@ -90,27 +93,50 @@ module.exports = async function run(ctx) {
     }
   }
 
-  let audioInput = null;
+  let voicePath = null;
   if (voiceover) {
-    const voicePath = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-voice.wav`);
+    const candidateVoice = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-voice.wav`);
     try {
       await ctx.tools.synthesizeSpeech(
         voiceoverText || slides.map((s) => s.text).join('. '),
-        voicePath,
+        candidateVoice,
         voicePreset
       );
-      if (ctx.tools.fs.existsSync(voicePath)) audioInput = voicePath;
+      if (ctx.tools.fs.existsSync(candidateVoice)) voicePath = candidateVoice;
     } catch {}
   }
-  if (!audioInput && musicUrl) {
-    const candidate = ctx.tools.path.join(ctx.tools.root, musicUrl.replace(/^\//, ''));
-    if (ctx.tools.fs.existsSync(candidate)) audioInput = candidate;
-  }
+
+  const musicCandidate = effectiveMusicUrl
+    ? ctx.tools.path.join(ctx.tools.root, effectiveMusicUrl.replace(/^\//, ''))
+    : null;
+  const hasMusic = Boolean(musicCandidate && ctx.tools.fs.existsSync(musicCandidate));
 
   const args = ['-y', ...inputs];
-  if (audioInput) args.push('-stream_loop', '-1', '-i', audioInput);
+  let audioMap = null;
+
+  if (voicePath && hasMusic) {
+    const vIdx = slides.length;
+    const mIdx = slides.length + 1;
+    args.push('-i', voicePath, '-stream_loop', '-1', '-i', musicCandidate);
+    filters.push(
+      `[${vIdx}:a]volume=1.15[va]`,
+      `[${mIdx}:a]volume=0.22[ma]`,
+      `[va][ma]amix=inputs=2:duration=first:dropout_transition=2,volume=1.2[aout]`
+    );
+    audioMap = '[aout]';
+  } else if (voicePath) {
+    const vIdx = slides.length;
+    args.push('-i', voicePath);
+    audioMap = `${vIdx}:a`;
+  } else if (hasMusic) {
+    const mIdx = slides.length;
+    args.push('-stream_loop', '-1', '-i', musicCandidate);
+    filters.push(`[${mIdx}:a]volume=0.45[aout]`);
+    audioMap = '[aout]';
+  }
+
   args.push('-filter_complex', filters.join(';'), '-map', `[${vLabel}]`);
-  if (audioInput) args.push('-map', `${slides.length}:a`, '-c:a', 'aac', '-shortest');
+  if (audioMap) args.push('-map', audioMap, '-c:a', 'aac', '-shortest');
   args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', mp4Path);
 
   await ctx.tools.execFFmpeg(args);
@@ -124,10 +150,10 @@ module.exports = async function run(ctx) {
 
   ctx.progress(100);
   return {
-    summary: `Готовы MP4 (${xfadeType}) и GIF (600x600)`,
+    summary: `Gotowe MP4 (${xfadeType}) i GIF (600x600)`,
     slideshow: {
       width: w, height: h, durationSec: totalSec, transition: xfadeType,
-      slides, musicUrl: musicUrl || null,
+      slides, musicEnabled: musicEnabled !== false, musicUrl: effectiveMusicUrl,
       mp4Url: `/outputs/${mp4File}`, gifUrl: `/outputs/${gifFile}`
     }
   };
