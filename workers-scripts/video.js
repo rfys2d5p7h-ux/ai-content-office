@@ -8,6 +8,7 @@ module.exports = async function run(ctx) {
     voicePreset = 'pl_female',
     subtitles,
     voiceover,
+    muteOriginalAudio = false,
     musicEnabled = true,
     musicUrl = null,
     price = '',
@@ -97,29 +98,39 @@ module.exports = async function run(ctx) {
 
     const mainArgs = ['-y', '-i', inputPath];
     const filters = [`[0:v]${vf}[v]`];
-    let audioMap = null;
+    const audioTracks = [];
 
-    if (voicePath && hasMusic) {
-      mainArgs.push('-i', voicePath, '-stream_loop', '-1', '-i', musicFile);
-      filters.push(
-        '[1:a]volume=1.15[va]',
-        '[2:a]volume=0.22[ma]',
-        '[va][ma]amix=inputs=2:duration=first:dropout_transition=2,volume=1.2[aout]'
-      );
-      audioMap = '[aout]';
-    } else if (voicePath) {
-      mainArgs.push('-i', voicePath);
-      audioMap = '1:a';
-    } else if (hasMusic) {
-      mainArgs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push('[1:a]volume=0.45[aout]');
-      audioMap = '[aout]';
+    if (!muteOriginalAudio) {
+      filters.push('[0:a]volume=1.0[oa]');
+      audioTracks.push('[oa]');
     }
 
-    if (audioMap) {
+    if (voicePath) {
+      const idx = mainArgs.length / 2;
+      mainArgs.push('-i', voicePath);
+      filters.push(`[${idx}:a]volume=1.15[va]`);
+      audioTracks.push('[va]');
+    }
+
+    if (hasMusic) {
+      const idx = mainArgs.length / 2;
+      mainArgs.push('-stream_loop', '-1', '-i', musicFile);
+      filters.push(`[${idx}:a]volume=${voicePath ? '0.22' : '0.45'}[ma]`);
+      audioTracks.push('[ma]');
+    }
+
+    if (audioTracks.length > 1) {
+      filters.push(`${audioTracks.join('')}amix=inputs=${audioTracks.length}:duration=first:dropout_transition=2,volume=1.15[aout]`);
       mainArgs.push(
         '-filter_complex', filters.join(';'),
-        '-map', '[v]', '-map', audioMap,
+        '-map', '[v]', '-map', '[aout]',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+        '-c:a', 'aac', '-shortest', mainFile
+      );
+    } else if (audioTracks.length === 1) {
+      mainArgs.push(
+        '-filter_complex', filters.join(';'),
+        '-map', '[v]', '-map', audioTracks[0],
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
         '-c:a', 'aac', '-shortest', mainFile
       );
@@ -159,13 +170,8 @@ module.exports = async function run(ctx) {
         const p = gridExpr(layout.cta);
         chains.push(`drawtext=fontfile='${esc(fontFile)}':textfile='${writeTxt(`${w}ec`, endSlideText)}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.8:boxborderw=12:x=${p.x}:y=${p.y}`);
       }
-      if (chains.length) {
-        endFilters[0] = `${endFilters[0]},${chains.join(',')}[ev]`;
-        endVLabel = '[ev]';
-      } else {
-        endFilters[0] = `${endFilters[0]}[ev]`;
-        endVLabel = '[ev]';
-      }
+      endFilters[0] = chains.length ? `${endFilters[0]},${chains.join(',')}[ev]` : `${endFilters[0]}[ev]`;
+      endVLabel = '[ev]';
     }
 
     const endAudioArgs = hasMusic
