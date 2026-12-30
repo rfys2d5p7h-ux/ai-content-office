@@ -78,12 +78,14 @@ module.exports = async function run(ctx) {
 
   function resolveMusicFile(url) {
     if (!url) return null;
+    const baseName = ctx.tools.path.basename(String(url));
     const cleanRel = String(url).replace(/^\/+/, '');
     const candidates = [
+      ctx.tools.musicDir && ctx.tools.path.join(ctx.tools.musicDir, baseName),
       ctx.tools.path.join(ctx.tools.root, cleanRel),
       ctx.tools.path.join(ctx.tools.root, 'public', cleanRel),
-      ctx.tools.path.join(ctx.tools.outputsDir, ctx.tools.path.basename(cleanRel))
-    ];
+      ctx.tools.path.join(ctx.tools.outputsDir, baseName)
+    ].filter(Boolean);
     return candidates.find((p) => ctx.tools.fs.existsSync(p)) || null;
   }
 
@@ -267,7 +269,8 @@ module.exports = async function run(ctx) {
     await renderVariant(720, 900, reelsPath, 'h-th-90');
     reelsUrl = `/outputs/${reelsFile}`;
   } catch (e) {
-    ctx.log('Fallback na oryginał: ' + e.message);
+    ctx.log('Błąd renderu FFmpeg: ' + e.message);
+    throw e;
   } finally {
     tempFiles.forEach((f) => {
       try { ctx.tools.fs.unlinkSync(f); } catch {}
