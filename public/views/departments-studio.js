@@ -211,12 +211,18 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                   <form class="card" style="background:var(--surface-2);" data-video-form enctype="multipart/form-data">
                     <div class="form-row-2">
                       <div>
-                        <label class="field-label">Plik wideo${studioVideoFile ? ` (${escapeHtml(studioVideoFile.name)})` : ''}</label>
-                        <input type="file" name="video" accept="video/*" class="input" data-video-file />
+                        <label class="field-label">Plik wideo</label>
+                        <label class="btn btn-sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content;">
+                          <span>${studioVideoFile ? `✅ ${escapeHtml(studioVideoFile.name)}` : 'Wybierz plik wideo'}</span>
+                          <input type="file" name="video" accept="video/*" data-video-file style="display:none;" />
+                        </label>
                       </div>
                       <div>
-                        <label class="field-label">Slajd końcowy (opcjonalnie)${studioEndSlideFile ? ` (${escapeHtml(studioEndSlideFile.name)})` : ''}</label>
-                        <input type="file" name="endSlide" accept="image/*" class="input" data-end-slide-file />
+                        <label class="field-label">Slajd końcowy (opcjonalnie)</label>
+                        <label class="btn btn-sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content;">
+                          <span>${studioEndSlideFile ? `✅ ${escapeHtml(studioEndSlideFile.name)}` : 'Wybierz obraz'}</span>
+                          <input type="file" name="endSlide" accept="image/*" data-end-slide-file style="display:none;" />
+                        </label>
                       </div>
                     </div>
                     <div class="form-row-2">
@@ -243,8 +249,11 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                         </select>
                       </div>
                       <div>
-                        <label class="field-label">Zdjęcia${studioPhotoFiles.length ? ` (${studioPhotoFiles.length} szt.)` : ''}</label>
-                        <input type="file" name="photos" accept="image/*" multiple class="input" data-photos-file />
+                        <label class="field-label">Zdjęcia</label>
+                        <label class="btn btn-sm" style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;width:fit-content;">
+                          <span>${studioPhotoFiles.length ? `✅ Wybrano: ${studioPhotoFiles.length} szt.` : 'Wybierz zdjęcia'}</span>
+                          <input type="file" name="photos" accept="image/*" multiple data-photos-file style="display:none;" />
+                        </label>
                       </div>
                     </div>
                     <div class="form-row-2">
