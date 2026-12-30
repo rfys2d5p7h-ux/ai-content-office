@@ -81,6 +81,9 @@ function loadDb() {
     parsed.workers?.forEach((w) => {
       if (w.status === 'working') w.status = 'idle';
     });
+    parsed.sessions?.forEach((s) => {
+      if (s.status === 'compiling' || s.status === 'processing') s.status = 'rework';
+    });
     parsed.integrations = parsed.integrations || structuredClone(DEFAULT_DB.integrations);
     for (const key of ['googleAds', 'meta']) {
       if (!integrationSecrets[key] && parsed.integrations[key]?.connected) {
@@ -97,7 +100,6 @@ function loadDb() {
 }
 
 let db = loadDb();
-ensureDefaultMusic().catch(() => {});
 
 let persistTimer = null;
 let writing = false;
@@ -569,6 +571,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
       session.status = 'approved_unpublished';
     } catch {
       session.status = 'rework';
+      session.approvedForPublish = false;
     } finally {
       activeSessionLocks.delete(session.id);
     }
@@ -619,5 +622,9 @@ app.use((err, _, res, next) => {
 });
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } })));
+
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, '0.0.0.0', () => console.log(`StudioPro AI Office ready on port ${PORT}`));
+(async () => {
+  await ensureDefaultMusic().catch(() => {});
+  server.listen(PORT, '0.0.0.0', () => console.log(`StudioPro AI Office ready on port ${PORT}`));
+})();
