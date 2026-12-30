@@ -2,15 +2,13 @@ import {
   DEFAULT_MUSIC,
   escapeHtml,
   getEffectiveStatus,
-  getFeedUrl,
   getStatusLabel,
-  getStoriesUrl,
   normalizeLayout,
   renderGrid3x3
 } from '../core/ui-core.js';
 
 let createExpanded = false;
-let studioMode = 'video'; // 'video' | 'slideshow'
+let studioMode = 'video';
 let studioTitle = '';
 let studioKeywords = '';
 let studioPrice = '';
@@ -18,16 +16,14 @@ let studioCta = '';
 let studioTags = [];
 let studioExtraTags = [];
 let studioGridSlot = 'title';
-let studioRatio = '9:16'; // '9:16' | '4:5'
+let studioRatio = '9:16';
 let studioSlideTexts = '';
 let studioMediaUrls = [];
 
-// Сохраняем реальные File-объекты между rerender(), чтобы FormData не уходил пустым
 let studioVideoFile = null;
 let studioEndSlideFile = null;
 let studioPhotoFiles = [];
 
-// Настройки звука для слайд-шоу и видео
 let studioSlideVoiceover = true;
 let studioSlideMusicEnabled = true;
 let studioSlideMusicUrl = '';
@@ -56,10 +52,7 @@ function clearStoredFiles() {
 }
 
 function renderPhoneOverlay(layout) {
-  const slides = studioSlideTexts
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+  const slides = studioSlideTexts.split(',').map((s) => s.trim()).filter(Boolean);
   const titleText = studioTitle || 'Nagłówek';
   const slideHint = studioMode === 'slideshow' && slides.length ? ` · ${slides[0]}` : '';
 
@@ -70,7 +63,7 @@ function renderPhoneOverlay(layout) {
   `;
 }
 
-function renderHistoryList(sessions, handlers, emptyText) {
+function renderHistoryList(sessions, emptyText) {
   if (!sessions.length) {
     return `<div class="muted small-meta">${escapeHtml(emptyText)}</div>`;
   }
@@ -85,8 +78,8 @@ function renderHistoryList(sessions, handlers, emptyText) {
 
         return `
           <div class="ready-item" style="cursor:pointer;" data-open-history-preview="${escapeHtml(s.id)}">
-            <div class="row-between" style="gap:10px;">
-              <div style="min-width:0;">
+            <div class="row-between" style="gap:10px;width:100%;">
+              <div style="min-width:0;flex:1 1 200px;">
                 <strong>${isSlideshow ? '🖼️' : '🎬'} ${escapeHtml(s.headline || s.title || 'Bez tytułu')}</strong>
                 <div class="muted small-meta">
                   ${escapeHtml(s.keywords || 'Brak słów kluczowych')}
@@ -94,7 +87,7 @@ function renderHistoryList(sessions, handlers, emptyText) {
                   · ${escapeHtml(createdAt)}
                 </div>
               </div>
-              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                 <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
                 ${canPublish ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
               </div>
@@ -306,7 +299,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           </div>
         ` : ''}
 
-        ${renderHistoryList(sessions, handlers, 'Brak wideo i pokazów slajdów w historii. Kliknij „+ Utwórz treść”, aby dodać pierwszy materiał.')}
+        ${renderHistoryList(sessions, 'Brak wideo i pokazów slajdów w historii. Kliknij „+ Utwórz treść”, aby dodać pierwszy materiał.')}
       </div>
     `;
 
@@ -465,6 +458,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       if (endSlide) fd.append('endSlide', endSlide);
 
       const musicEnabled = Boolean(e.target.querySelector('[name="musicEnabled"]')?.checked);
+      const chosenMusic = studioSlideMusicUrl || state.drafts.musicUrl || DEFAULT_MUSIC[0].url;
       fd.set('title', studioTitle || videoFile.name || 'Wideo');
       fd.set('keywords', studioKeywords);
       fd.set('price', studioPrice);
@@ -475,7 +469,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       fd.set('voiceover', String(Boolean(e.target.querySelector('[name="voiceover"]')?.checked)));
       fd.set('musicEnabled', String(musicEnabled));
       fd.set('suggestedTags', JSON.stringify(studioTags));
-      fd.set('musicUrl', musicEnabled ? (state.drafts.musicUrl || DEFAULT_MUSIC[0].url) : '');
+      fd.set('musicUrl', musicEnabled ? chosenMusic : '');
       fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
 
       const s = await api.createVideoSession(fd);
@@ -513,6 +507,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       fd.set('voiceover', String(voiceoverChecked));
       fd.set('musicEnabled', String(musicEnabled));
       fd.set('musicUrl', musicEnabled ? chosenMusic : '');
+      fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
 
       const rawTexts = String(e.target.querySelector('[name="slideTextsJson"]')?.value ?? studioSlideTexts ?? '');
       const texts = rawTexts.split(',').map((s) => s.trim()).filter(Boolean);
@@ -542,12 +537,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opóźnienia';
             return `
               <div class="ready-item" style="cursor:pointer;" data-open-marketing-preview="${escapeHtml(s.id)}">
-                <div class="row-between" style="gap:10px;">
-                  <div style="min-width:0;">
+                <div class="row-between" style="gap:10px;width:100%;">
+                  <div style="min-width:0;flex:1 1 200px;">
                     <strong>${escapeHtml(s.headline || s.title)}</strong>
                     <div class="muted small-meta">${scheduleText}</div>
                   </div>
-                  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                  <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
                     <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
                     ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj teraz</button>` : ''}
                   </div>
