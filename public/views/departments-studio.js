@@ -8,25 +8,48 @@ import {
 } from '../core/ui-core.js';
 
 let createExpanded = false;
+let descriptionExpanded = false;
 let studioMode = 'video';
 let studioTitle = '';
+let studioCaption = '';
 let studioKeywords = '';
 let studioPrice = '';
 let studioCta = '';
 let studioTags = [];
 let studioExtraTags = [];
+let studioTagVolumes = {};
 let studioGridSlot = 'title';
 let studioRatio = '9:16';
 let studioSlideTexts = '';
 let studioMediaUrls = [];
 
+let studioTextColor = '#ffffff';
+let studioBgHex = '#000000';
+let studioBgOpacity = 0.74;
+
 let studioVideoFile = null;
 let studioEndSlideFile = null;
 let studioPhotoFiles = [];
 
+let studioMuteOriginalAudio = false;
+let studioVideoMusicEnabled = true;
+let studioVideoMusicUrl = '';
+
 let studioSlideVoiceover = true;
 let studioSlideMusicEnabled = true;
 let studioSlideMusicUrl = '';
+
+function hexToRgba(hex, opacity) {
+  const clean = String(hex || '#000000').replace('#', '');
+  const full = clean.length === 3
+    ? clean.split('').map((c) => c + c).join('')
+    : clean.padEnd(6, '0').slice(0, 6);
+  const r = parseInt(full.slice(0, 2), 16) || 0;
+  const g = parseInt(full.slice(2, 4), 16) || 0;
+  const b = parseInt(full.slice(4, 6), 16) || 0;
+  const a = Math.max(0, Math.min(1, Number(opacity)));
+  return `rgba(${r},${g},${b},${a.toFixed(2)})`;
+}
 
 function posStyle(cell) {
   const r = Number(cell?.row ?? 1);
@@ -51,15 +74,36 @@ function clearStoredFiles() {
   studioPhotoFiles = [];
 }
 
+function parseKeywordsList() {
+  return [...new Set(
+    String(studioKeywords || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  )];
+}
+
+function setKeywordsList(list) {
+  const unique = [...new Set(list.map((s) => String(s || '').trim()).filter(Boolean))];
+  studioKeywords = unique.join(', ');
+}
+
+function formatVolume(vol) {
+  const n = Number(vol);
+  if (!n) return '';
+  return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n);
+}
+
 function renderPhoneOverlay(layout) {
   const slides = studioSlideTexts.split(',').map((s) => s.trim()).filter(Boolean);
   const titleText = studioTitle || 'Nagłówek';
   const slideHint = studioMode === 'slideshow' && slides.length ? ` · ${slides[0]}` : '';
+  const bg = hexToRgba(studioBgHex, studioBgOpacity);
 
   return `
-    <div style="position:absolute;max-width:86%;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#fff;font-weight:700;font-size:12px;pointer-events:none;${posStyle(layout.title)}" data-pv-title>${escapeHtml(titleText + slideHint)}</div>
-    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#fcd34d;font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.price)};${studioPrice ? '' : 'display:none;'}" data-pv-price>${escapeHtml(studioPrice)}</div>
-    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#a78bfa;font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.cta)};${studioCta ? '' : 'display:none;'}" data-pv-cta>${escapeHtml(studioCta)}</div>
+    <div style="position:absolute;max-width:86%;padding:4px 8px;border-radius:6px;background:${bg};color:${escapeHtml(studioTextColor)};font-weight:700;font-size:12px;pointer-events:none;${posStyle(layout.title)}" data-pv-title>${escapeHtml(titleText + slideHint)}</div>
+    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:${bg};color:${escapeHtml(studioTextColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.price)};${studioPrice ? '' : 'display:none;'}" data-pv-price>${escapeHtml(studioPrice)}</div>
+    <div style="position:absolute;max-width:86%;padding:3px 8px;border-radius:6px;background:${bg};color:${escapeHtml(studioTextColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(layout.cta)};${studioCta ? '' : 'display:none;'}" data-pv-cta>${escapeHtml(studioCta)}</div>
   `;
 }
 
@@ -109,9 +153,11 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   const musicList = Array.isArray(state.db.musicOptions) && state.db.musicOptions.length
     ? state.db.musicOptions
     : DEFAULT_MUSIC;
-  const activeMusicUrl = studioSlideMusicUrl || state.drafts.musicUrl || musicList[0]?.url || '';
-  const musicOpts = musicList
-    .map((m) => `<option value="${escapeHtml(m.url)}" ${activeMusicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label || m.url)}</option>`)
+  const activeVideoMusicUrl = studioVideoMusicUrl || state.drafts.musicUrl || musicList[0]?.url || '';
+  const activeSlideMusicUrl = studioSlideMusicUrl || state.drafts.musicUrl || musicList[0]?.url || '';
+
+  const buildMusicOpts = (selectedUrl) => musicList
+    .map((m) => `<option value="${escapeHtml(m.url)}" ${selectedUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label || m.url)}</option>`)
     .join('');
 
   if (deptId === 'content') {
@@ -130,6 +176,9 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     const pendingCount = sessions.filter((s) =>
       ['pending_approval', 'processing', 'rework', 'compiling'].includes(getEffectiveStatus(s))
     ).length;
+
+    const kwList = parseKeywordsList();
+    const quickAddKw = [...new Set([...studioExtraTags, ...studioTags])].filter((t) => !kwList.includes(t)).slice(0, 8);
 
     container.innerHTML = `
       <div class="card">
@@ -153,27 +202,51 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                   <input type="text" class="input" data-common-title value="${escapeHtml(studioTitle)}" placeholder="Np. Nowa kolekcja butów PL" />
                   <button type="button" class="btn btn-sm" data-kw-fetch>Pobierz tagi</button>
                 </div>
+
                 <div class="form-row-2">
                   <div>
-                    <label class="field-label">Słowa kluczowe</label>
+                    <label class="field-label">Słowa kluczowe (kliknij × aby usunąć)</label>
                     <input type="text" class="input" data-common-kw value="${escapeHtml(studioKeywords)}" placeholder="promocja, opinie, nowość" />
+                    <div class="tags-wrap" style="margin-top:6px;">
+                      ${kwList.map((k) => `<button type="button" class="tag-chip" data-rm-kw="${escapeHtml(k)}">${escapeHtml(k)} ×</button>`).join('') || '<span class="muted small-meta">Brak słów kluczowych</span>'}
+                    </div>
+                    ${quickAddKw.length ? `
+                      <div class="tags-wrap" style="margin-top:6px;">
+                        ${quickAddKw.map((k) => `<button type="button" class="tag-chip" data-add-kw="${escapeHtml(k)}">+ ${escapeHtml(k)}</button>`).join('')}
+                      </div>
+                    ` : ''}
                   </div>
                   <div>
                     <label class="field-label">Cena (opcjonalnie)</label>
                     <input type="text" class="input" data-common-price value="${escapeHtml(studioPrice)}" placeholder="199 zł" />
                   </div>
                 </div>
+
                 <label class="field-label">CTA na slajdzie końcowym (opcjonalnie)</label>
                 <input type="text" class="input" data-common-cta value="${escapeHtml(studioCta)}" placeholder="Sprawdź w linku w bio" />
 
-                <div class="field-label">Wybrane tagi (kliknij × aby usunąć)</div>
+                <div class="row-between" style="margin-top:4px;">
+                  <span class="field-label" style="margin:0;">Opis (opcjonalnie)</span>
+                  <button type="button" class="btn btn-ghost btn-sm" data-toggle-desc>${descriptionExpanded ? 'Zwiń opis' : 'Rozwiń opis'}</button>
+                </div>
+                ${descriptionExpanded ? `
+                  <textarea rows="3" class="input" data-common-caption placeholder="Opis posta do publikacji...">${escapeHtml(studioCaption)}</textarea>
+                ` : ''}
+
+                <div class="field-label">Aktualne tagi (z liczbą wyszukiwań)</div>
                 <div class="tags-wrap" data-studio-tags>
-                  ${studioTags.map((t) => `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('') || '<span class="muted small-meta">Brak wybranych tagów</span>'}
+                  ${studioTags.map((t) => {
+                    const vol = formatVolume(studioTagVolumes[t]);
+                    return `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))}${vol ? ` · ${vol}` : ''} ×</button>`;
+                  }).join('') || '<span class="muted small-meta">Brak wybranych tagów</span>'}
                 </div>
                 ${studioExtraTags.length ? `
                   <div class="field-label">Dodatkowe tagi</div>
                   <div class="tags-wrap">
-                    ${studioExtraTags.map((t) => `<button type="button" class="tag-chip" data-add-studio-tag="${escapeHtml(t)}">+ #${escapeHtml(t.replace(/\s+/g, ''))}</button>`).join('')}
+                    ${studioExtraTags.map((t) => {
+                      const vol = formatVolume(studioTagVolumes[t]);
+                      return `<button type="button" class="tag-chip" data-add-studio-tag="${escapeHtml(t)}">+ #${escapeHtml(t.replace(/\s+/g, ''))}${vol ? ` · ${vol}` : ''}</button>`;
+                    }).join('')}
                   </div>
                 ` : ''}
               </div>
@@ -212,8 +285,15 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                     <div class="checks-row">
                       <label><input type="checkbox" name="subtitles" checked /> Napisy</label>
                       <label><input type="checkbox" name="voiceover" checked /> Lektor PL</label>
-                      <label><input type="checkbox" name="musicEnabled" checked /> Muzyka w tle</label>
+                      <label><input type="checkbox" name="muteOriginalAudio" ${studioMuteOriginalAudio ? 'checked' : ''} /> Usuń oryginalny dźwięk wideo</label>
+                      <label><input type="checkbox" name="musicEnabled" data-video-music-toggle ${studioVideoMusicEnabled ? 'checked' : ''} /> Muzyka w tle</label>
                     </div>
+                    ${studioVideoMusicEnabled ? `
+                      <div>
+                        <label class="field-label">Utwór muzyczny z biblioteki</label>
+                        <select name="musicUrl" class="input" data-video-music>${buildMusicOpts(activeVideoMusicUrl)}</select>
+                      </div>
+                    ` : ''}
                     <button type="submit" class="btn btn-primary">Uruchom wideo</button>
                   </form>
                 ` : `
@@ -242,13 +322,20 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                         <select name="voicePreset" class="input">${voiceOpts}</select>
                       </div>
                       <div>
-                        <label class="field-label">Utwór muzyczny</label>
-                        <select name="musicUrl" class="input" data-slide-music>${musicOpts}</select>
+                        <label class="field-label">Muzyka w tle</label>
+                        <div class="checks-row" style="margin-top:4px;">
+                          <label><input type="checkbox" name="musicEnabled" data-slide-music-toggle ${studioSlideMusicEnabled ? 'checked' : ''} /> Włącz muzykę</label>
+                        </div>
                       </div>
                     </div>
+                    ${studioSlideMusicEnabled ? `
+                      <div>
+                        <label class="field-label">Utwór muzyczny z biblioteki</label>
+                        <select name="musicUrl" class="input" data-slide-music>${buildMusicOpts(activeSlideMusicUrl)}</select>
+                      </div>
+                    ` : ''}
                     <div class="checks-row">
                       <label><input type="checkbox" name="voiceover" ${studioSlideVoiceover ? 'checked' : ''} /> Czytanie napisów (lektor)</label>
-                      <label><input type="checkbox" name="musicEnabled" ${studioSlideMusicEnabled ? 'checked' : ''} /> Muzyka w tle</label>
                     </div>
                     <button type="submit" class="btn btn-primary">Generuj pokaz slajdów</button>
                   </form>
@@ -275,7 +362,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                     ${renderPhoneOverlay(layout)}
                   </div>
                   <div style="padding:8px 12px;font-size:12px;">
-                    <div data-pv-caption>${escapeHtml(studioTitle || 'Opis posta')}</div>
+                    <div data-pv-caption>${escapeHtml(studioCaption || studioTitle || 'Opis posta')}</div>
                     <div class="muted" data-pv-tags>${escapeHtml(studioTags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
                   </div>
                 </div>
@@ -288,7 +375,23 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                     ${[['title', 'T'], ['price', 'C'], ['cta', 'CTA']].map(([k, l]) => `<button type="button" class="seg-btn ${studioGridSlot === k ? 'is-active' : ''}" data-grid-slot="${k}">${l}</button>`).join('')}
                   </div>
                 </div>
-                <div data-studio-grid>${gridWidget.html}</div>
+                <div data-studio-grid style="transform:scale(0.84);transform-origin:left top;margin-bottom:-24px;">${gridWidget.html}</div>
+
+                <div class="form-row-2" style="margin-top:8px;">
+                  <div>
+                    <label class="field-label">Kolor tekstu</label>
+                    <input type="color" class="input" style="padding:3px;height:36px;" data-text-color value="${escapeHtml(studioTextColor)}" />
+                  </div>
+                  <div>
+                    <label class="field-label">Kolor tła</label>
+                    <input type="color" class="input" style="padding:3px;height:36px;" data-bg-color value="${escapeHtml(studioBgHex)}" />
+                  </div>
+                </div>
+                <div>
+                  <label class="field-label">Przezroczystość tła: ${Math.round(studioBgOpacity * 100)}%</label>
+                  <input type="range" min="0" max="1" step="0.02" value="${studioBgOpacity}" data-bg-opacity style="width:100%;" />
+                </div>
+
                 <div class="muted small-meta">
                   T: r${layout.title.row + 1}c${layout.title.col + 1} ·
                   C: r${layout.price.row + 1}c${layout.price.col + 1} ·
@@ -334,8 +437,15 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       const pvTags = container.querySelector('[data-pv-tags]');
       const slides = studioSlideTexts.split(',').map((s) => s.trim()).filter(Boolean);
       const slideHint = studioMode === 'slideshow' && slides.length ? ` · ${slides[0]}` : '';
+      const bg = hexToRgba(studioBgHex, studioBgOpacity);
+
+      [pvTitle, pvPrice, pvCta].forEach((el) => {
+        if (!el) return;
+        el.style.color = studioTextColor;
+        el.style.background = bg;
+      });
       if (pvTitle) pvTitle.textContent = (studioTitle || 'Nagłówek') + slideHint;
-      if (pvCaption) pvCaption.textContent = studioTitle || 'Opis posta';
+      if (pvCaption) pvCaption.textContent = studioCaption || studioTitle || 'Opis posta';
       if (pvPrice) {
         pvPrice.textContent = studioPrice;
         pvPrice.style.display = studioPrice ? '' : 'none';
@@ -348,6 +458,24 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         pvTags.textContent = studioTags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' ');
       }
     };
+
+    container.querySelector('[data-toggle-desc]')?.addEventListener('click', () => {
+      descriptionExpanded = !descriptionExpanded;
+      handlers.rerender();
+    });
+
+    container.querySelector('[data-text-color]')?.addEventListener('input', (e) => {
+      studioTextColor = e.target.value;
+      syncLivePreview();
+    });
+    container.querySelector('[data-bg-color]')?.addEventListener('input', (e) => {
+      studioBgHex = e.target.value;
+      syncLivePreview();
+    });
+    container.querySelector('[data-bg-opacity]')?.addEventListener('input', (e) => {
+      studioBgOpacity = Number(e.target.value);
+      syncLivePreview();
+    });
 
     container.querySelectorAll('[data-grid-slot]').forEach((b) => b.addEventListener('click', () => {
       studioGridSlot = b.dataset.gridSlot;
@@ -367,6 +495,10 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       studioTitle = e.target.value;
       syncLivePreview();
     });
+    container.querySelector('[data-common-caption]')?.addEventListener('input', (e) => {
+      studioCaption = e.target.value;
+      syncLivePreview();
+    });
     container.querySelector('[data-common-kw]')?.addEventListener('input', (e) => {
       studioKeywords = e.target.value;
     });
@@ -383,15 +515,35 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       syncLivePreview();
     });
 
+    container.querySelectorAll('[data-rm-kw]').forEach((b) => b.addEventListener('click', () => {
+      setKeywordsList(parseKeywordsList().filter((k) => k !== b.dataset.rmKw));
+      handlers.rerender();
+    }));
+    container.querySelectorAll('[data-add-kw]').forEach((b) => b.addEventListener('click', () => {
+      setKeywordsList([...parseKeywordsList(), b.dataset.addKw]);
+      handlers.rerender();
+    }));
+
+    container.querySelector('[data-video-music-toggle]')?.addEventListener('change', (e) => {
+      studioVideoMusicEnabled = Boolean(e.target.checked);
+      handlers.rerender();
+    });
+    container.querySelector('[data-video-music]')?.addEventListener('change', (e) => {
+      studioVideoMusicUrl = e.target.value;
+    });
+    container.querySelector('[data-video-form] [name="muteOriginalAudio"]')?.addEventListener('change', (e) => {
+      studioMuteOriginalAudio = Boolean(e.target.checked);
+    });
+
+    container.querySelector('[data-slide-music-toggle]')?.addEventListener('change', (e) => {
+      studioSlideMusicEnabled = Boolean(e.target.checked);
+      handlers.rerender();
+    });
     container.querySelector('[data-slide-music]')?.addEventListener('change', (e) => {
       studioSlideMusicUrl = e.target.value;
     });
-
     container.querySelector('[data-slideshow-form] [name="voiceover"]')?.addEventListener('change', (e) => {
       studioSlideVoiceover = Boolean(e.target.checked);
-    });
-    container.querySelector('[data-slideshow-form] [name="musicEnabled"]')?.addEventListener('change', (e) => {
-      studioSlideMusicEnabled = Boolean(e.target.checked);
     });
 
     container.querySelector('[data-video-file]')?.addEventListener('change', (e) => {
@@ -423,8 +575,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     const loadKeywords = async () => {
       const q = String(studioTitle || '').trim();
       if (!q) return;
-      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(q)}`).then((r) => r.json()).catch(() => ({ primary: [], extra: [] }));
-      studioKeywords = (res.primary || []).join(', ');
+      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(q)}`)
+        .then((r) => r.json())
+        .catch(() => ({ primary: [], extra: [], volumes: {} }));
+      studioTagVolumes = { ...studioTagVolumes, ...(res.volumes || {}) };
+      if (!studioKeywords.trim()) {
+        studioKeywords = (res.primary || []).join(', ');
+      }
       studioTags = [...(res.primary || [])];
       studioExtraTags = (res.extra || []).slice(0, 10);
       handlers.rerender();
@@ -458,15 +615,21 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       if (endSlide) fd.append('endSlide', endSlide);
 
       const musicEnabled = Boolean(e.target.querySelector('[name="musicEnabled"]')?.checked);
-      const chosenMusic = studioSlideMusicUrl || state.drafts.musicUrl || DEFAULT_MUSIC[0].url;
+      const muteOrig = Boolean(e.target.querySelector('[name="muteOriginalAudio"]')?.checked);
+      const chosenMusic = e.target.querySelector('[name="musicUrl"]')?.value || studioVideoMusicUrl || state.drafts.musicUrl || DEFAULT_MUSIC[0].url;
+
       fd.set('title', studioTitle || videoFile.name || 'Wideo');
+      fd.set('caption', studioCaption);
       fd.set('keywords', studioKeywords);
       fd.set('price', studioPrice);
       fd.set('endSlideText', studioCta);
+      fd.set('textColor', studioTextColor);
+      fd.set('textBgColor', hexToRgba(studioBgHex, studioBgOpacity));
       fd.set('voicePreset', e.target.querySelector('[name="voicePreset"]')?.value || state.drafts.voicePreset || 'pl_female');
       fd.set('endSlideSec', e.target.querySelector('[name="endSlideSec"]')?.value || '4');
       fd.set('subtitles', String(Boolean(e.target.querySelector('[name="subtitles"]')?.checked)));
       fd.set('voiceover', String(Boolean(e.target.querySelector('[name="voiceover"]')?.checked)));
+      fd.set('muteOriginalAudio', String(muteOrig));
       fd.set('musicEnabled', String(musicEnabled));
       fd.set('suggestedTags', JSON.stringify(studioTags));
       fd.set('musicUrl', musicEnabled ? chosenMusic : '');
@@ -498,9 +661,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       const chosenMusic = e.target.querySelector('[name="musicUrl"]')?.value || studioSlideMusicUrl || state.drafts.musicUrl || DEFAULT_MUSIC[0].url;
 
       fd.set('title', studioTitle || 'Pokaz slajdów');
+      fd.set('caption', studioCaption);
       fd.set('keywords', studioKeywords);
       fd.set('price', studioPrice);
       fd.set('endSlideText', studioCta);
+      fd.set('textColor', studioTextColor);
+      fd.set('textBgColor', hexToRgba(studioBgHex, studioBgOpacity));
       fd.set('width', w);
       fd.set('height', h);
       fd.set('voicePreset', e.target.querySelector('[name="voicePreset"]')?.value || state.drafts.voicePreset || 'pl_female');
