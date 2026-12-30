@@ -36,7 +36,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
       headline: saved.headline ?? session.headline ?? session.title ?? '',
       keywords: saved.keywords ?? session.keywords ?? '',
       price: saved.price ?? session.price ?? '',
-      endSlideText: saved.endSlideText ?? session.endSlideText ?? 'SprawdÅº teraz!',
+      endSlideText: saved.endSlideText ?? session.endSlideText ?? 'Sprawdź teraz!',
       textBgColor: saved.textBgColor ?? session.textBgColor ?? 'rgba(0,0,0,0.62)',
       voicePreset: saved.voicePreset ?? session.voicePreset ?? 'pl_female',
       musicUrl: saved.musicUrl ?? session.musicUrl ?? DEFAULT_MUSIC[0].url,
@@ -56,7 +56,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
   const paint = () => {
     const d = getDraft();
     const isFeed = activeSlide === 1;
-    const formatLabel = isFeed ? '1080Ã1350 â W feedzie / Facebook' : '1080Ã1920 â Historia / Reels';
+    const formatLabel = isFeed ? '1080×1350 — W feedzie / Facebook' : '1080×1920 — Historia / Reels';
     const videoUrl = isFeed ? getFeedUrl(session) : getStoriesUrl(session);
     const musicOptions = session.musicOptions?.length ? session.musicOptions : DEFAULT_MUSIC;
     const gridWidget = renderGrid3x3(d.endSlideLayout, (row, col) => {
@@ -69,12 +69,12 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
       <div class="row-between">
         <div>
           <strong>${escapeHtml(formatLabel)}</strong>
-          <div class="muted small-meta">PrzesuÅ palcem lub kliknij strzaÅkÄ, aby przeÅÄczyÄ format</div>
+          <div class="muted small-meta">Przesuń palcem lub kliknij strzałkę, aby przełączyć format</div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" data-close-modal>â</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal>✕</button>
       </div>
       <div style="display:flex;justify-content:center;align-items:center;gap:10px;">
-        <button type="button" class="btn btn-sm" data-slide-prev>â</button>
+        <button type="button" class="btn btn-sm" data-slide-prev>←</button>
         <div class="phone-frame" data-phone-swipe>
           <div style="display:flex;justify-content:space-between;padding:6px 14px;font-size:11px;color:#d6d3eb;">
             <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
@@ -86,15 +86,15 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#a78bfa;font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
           </div>
           <div style="padding:8px 12px;display:grid;gap:4px;font-size:12px;">
-            <div style="display:flex;justify-content:space-between;"><span>â¡  ð¬  â</span><span class="muted">${isFeed ? 'Feed / FB' : 'Stories / Reels'}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>♡  💬  ✈</span><span class="muted">${isFeed ? 'Feed / FB' : 'Stories / Reels'}</span></div>
             <div>${escapeHtml(d.caption || d.headline)}</div>
             <div class="muted">${escapeHtml(d.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
           </div>
         </div>
-        <button type="button" class="btn btn-sm" data-slide-next>â</button>
+        <button type="button" class="btn btn-sm" data-slide-next>→</button>
       </div>
       <div class="btn-row" style="justify-content:center;">
-        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve">ZatwierdÅº</button>
+        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve">Zatwierdź</button>
         <button type="button" class="btn btn-sm" data-toggle-edit>${showEditPanel ? 'Ukryj poprawki' : 'Popraw'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-decision="rework">Do poprawy</button>
       </div>
@@ -108,26 +108,26 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           </div>
           <div data-modal-grid>${gridWidget.html}</div>
           <div class="form-row-2">
-            <div><label class="field-label">NagÅÃ³wek</label><input class="input" data-ed="headline" value="${escapeHtml(d.headline)}" /></div>
+            <div><label class="field-label">Nagłówek</label><input class="input" data-ed="headline" value="${escapeHtml(d.headline)}" /></div>
             <div><label class="field-label">CTA</label><input class="input" data-ed="endSlideText" value="${escapeHtml(d.endSlideText)}" /></div>
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Cena</label><input class="input" data-ed="price" value="${escapeHtml(d.price)}" /></div>
-            <div><label class="field-label">TÅo tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
+            <div><label class="field-label">Tło tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Muzyka</label><select class="input" data-ed="musicUrl">${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${d.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select></div>
-            <div><label class="field-label">Slajd koÅcowy (s)</label><input type="number" min="1" max="15" class="input" data-ed="endSlideSec" value="${d.endSlideSec}" /></div>
+            <div><label class="field-label">Slajd końcowy (s)</label><input type="number" min="1" max="15" class="input" data-ed="endSlideSec" value="${d.endSlideSec}" /></div>
           </div>
           <div class="form-row-2">
-            <div><label class="field-label">SÅowa kluczowe</label><input class="input" data-ed="keywords" value="${escapeHtml(d.keywords)}" /></div>
-            <div><label class="field-label">OdÅoÅ¼ona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
+            <div><label class="field-label">Słowa kluczowe</label><input class="input" data-ed="keywords" value="${escapeHtml(d.keywords)}" /></div>
+            <div><label class="field-label">Odłożona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
           </div>
-          <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj sÅÃ³w kluczowych w sieci</button></div>
-          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} Ã</button>`).join('')}</div>
+          <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj słów kluczowych w sieci</button></div>
+          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('')}</div>
           <label class="field-label">Opis posta</label>
           <textarea rows="2" class="input" data-ed="caption">${escapeHtml(d.caption)}</textarea>
-          <label class="field-label">GÅos lektora</label>
+          <label class="field-label">Głos lektora</label>
           <select class="input" data-ed="voicePreset">${Object.entries(voices).map(([k, v]) => `<option value="${escapeHtml(k)}" ${d.voicePreset === k ? 'selected' : ''}>${escapeHtml(v.label || k)}</option>`).join('')}</select>
         </div>
       ` : ''}
@@ -177,7 +177,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
         payload.suggestedTags = payload.tags;
         await api.submitSessionDecision(session.id, payload);
         store.setDb(await api.getState());
-        onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'OdesÅano do poprawy.');
+        onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'Odesłano do poprawy.');
         close();
       });
     });
