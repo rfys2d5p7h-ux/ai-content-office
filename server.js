@@ -18,10 +18,15 @@ app.use('/outputs', express.static(dirs.outputsDir));
 app.use('/assets', express.static(path.join(dirs.root, 'assets')));
 app.use(express.static(path.join(dirs.root, 'public')));
 
+function sanitizeFilename(name) {
+  const base = path.basename(String(name || 'file'));
+  return base.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120) || 'file';
+}
+
 const upload = multer({
   storage: multer.diskStorage({
     destination: (_, __, cb) => cb(null, dirs.uploadsDir),
-    filename: (_, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/\s+/g, '_')}`)
+    filename: (_, file, cb) => cb(null, `${Date.now()}-${sanitizeFilename(file.originalname)}`)
   }),
   limits: { fileSize: 150 * 1024 * 1024, files: 14 },
   fileFilter: (_, file, cb) => {
@@ -64,6 +69,7 @@ const DEFAULT_DB = {
 };
 
 const integrationSecrets = { googleAds: '', meta: '' };
+const activeSessionLocks = new Set();
 
 function loadDb() {
   if (process.env.RESET_DB === '1' || !fs.existsSync(dirs.dbFile)) {
@@ -76,6 +82,11 @@ function loadDb() {
       if (w.status === 'working') w.status = 'idle';
     });
     parsed.integrations = parsed.integrations || structuredClone(DEFAULT_DB.integrations);
+    for (const key of ['googleAds', 'meta']) {
+      if (!integrationSecrets[key] && parsed.integrations[key]?.connected) {
+        parsed.integrations[key].connected = false;
+      }
+    }
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
     parsed.errorLogs = Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [];
     parsed.sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
@@ -142,6 +153,25 @@ function pushError(source, message, details = '') {
     details: String(details || '').slice(0, 2000)
   });
   db.errorLogs = db.errorLogs.slice(0, 80);
+}
+
+function mergeWorkerOutput(session, output) {
+  if (!output || typeof output !== 'object') return;
+  if (output.variants && typeof output.variants === 'object') {
+    session.variants = { ...(session.variants || {}), ...output.variants };
+  }
+  if (output.slideshow && typeof output.slideshow === 'object') {
+    session.slideshow = { ...(session.slideshow || {}), ...output.slideshow };
+  }
+  if (typeof output.headline === 'string' && output.headline.trim()) session.headline = output.headline;
+  if (Array.isArray(output.headlineOptions)) session.headlineOptions = output.headlineOptions;
+  if (typeof output.caption === 'string') session.caption = output.caption;
+  if (typeof output.keywords === 'string') session.keywords = output.keywords;
+  if (Array.isArray(output.suggestedTags)) session.suggestedTags = output.suggestedTags;
+  if (typeof output.voiceoverText === 'string') session.voiceoverText = output.voiceoverText;
+  if (Array.isArray(output.slideTexts) && (!Array.isArray(session.slideTexts) || !session.slideTexts.length)) {
+    session.slideTexts = output.slideTexts;
+  }
 }
 
 function fetchJson(url) {
@@ -269,7 +299,9 @@ app.post('/api/analytics/refresh', async (_, res) => {
           updatedAt: new Date().toISOString()
         };
         updated += 1;
-      } catch {}
+      } catch (e) {
+        pushError('Meta API', e.message, s.metaMediaId);
+      }
     } else if (!s.metrics?.updatedAt) {
       s.metrics = {
         views: Number(s.metrics?.views) || 0,
@@ -377,8 +409,8 @@ app.post(
     try {
       const copyW = db.workers.find((w) => w.id === 'w-copy');
       const vidW = db.workers.find((w) => w.id === 'w-video');
-      if (copyW) Object.assign(session, await runWorker(copyW, session));
-      if (vidW) Object.assign(session, await runWorker(vidW, session));
+      if (copyW) mergeWorkerOutput(session, await runWorker(copyW, session));
+      if (vidW) mergeWorkerOutput(session, await runWorker(vidW, session));
       session.status = 'pending_approval';
     } catch {
       session.status = 'rework';
@@ -397,8 +429,10 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
 
   let slideTexts = [];
   let suggestedTags = [];
+  let endSlideLayout = structuredClone(DEFAULT_END_LAYOUT);
   try { if (req.body.slideTexts) slideTexts = JSON.parse(req.body.slideTexts); } catch {}
   try { if (req.body.suggestedTags) suggestedTags = JSON.parse(req.body.suggestedTags); } catch {}
+  try { if (req.body.endSlideLayout) endSlideLayout = JSON.parse(req.body.endSlideLayout); } catch {}
 
   const session = {
     id: uuidv4(),
@@ -411,6 +445,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     slideTexts,
     price: req.body.price || '',
     endSlideText: req.body.endSlideText || '',
+    endSlideLayout,
     width: Number(req.body.width) || 1080,
     height: Number(req.body.height) || 1350,
     durationSec: Number(req.body.durationSec) || 12,
@@ -435,8 +470,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
   try {
     const copyW = db.workers.find((w) => w.id === 'w-copy');
     const slideW = db.workers.find((w) => w.id === 'w-slide');
-    if (copyW) Object.assign(session, await runWorker(copyW, session));
-    if (slideW) Object.assign(session, await runWorker(slideW, { ...session, stage: 'preview' }));
+    if (copyW) mergeWorkerOutput(session, await runWorker(copyW, session));
+    if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'preview' }));
     session.status = 'pending_approval';
   } catch {
     session.status = 'rework';
@@ -457,6 +492,9 @@ app.post('/api/sessions/:id/metrics', async (req, res) => {
 app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
+  if (activeSessionLocks.has(session.id)) {
+    return res.status(409).json({ error: 'Sesja jest właśnie przetwarzana' });
+  }
 
   const {
     decision = 'approve',
@@ -490,6 +528,8 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     return res.json(session);
   }
 
+  activeSessionLocks.add(session.id);
+
   if (decision === 'approve') {
     session.status = 'compiling';
     session.approvedForPublish = true;
@@ -500,14 +540,16 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     try {
       if (session.mode === 'video') {
         const vidW = db.workers.find((w) => w.id === 'w-video');
-        if (vidW) Object.assign(session, await runWorker(vidW, session));
+        if (vidW) mergeWorkerOutput(session, await runWorker(vidW, session));
       } else if (session.mode === 'slideshow') {
         const slideW = db.workers.find((w) => w.id === 'w-slide');
-        if (slideW) Object.assign(session, await runWorker(slideW, { ...session, stage: 'compile' }));
+        if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'compile' }));
       }
       session.status = 'approved_unpublished';
     } catch {
       session.status = 'rework';
+    } finally {
+      activeSessionLocks.delete(session.id);
     }
     await refreshContentAnalytics();
     broadcast();
@@ -534,6 +576,8 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     }
   } catch {
     session.status = 'approved_unpublished';
+  } finally {
+    activeSessionLocks.delete(session.id);
   }
   await refreshContentAnalytics();
   broadcast();
@@ -544,6 +588,13 @@ app.post('/api/tasks/custom', async (req, res) => {
   if (!worker) return res.status(404).json({ error: 'Brak pracownika' });
   res.json({ ok: true });
   await runWorker(worker, { title: req.body?.title || 'Zadanie', note: req.body?.note || '' }).catch(() => {});
+});
+
+app.use((err, _, res, next) => {
+  if (!err) return next();
+  pushError('Upload/Server', err.message, err.stack || '');
+  broadcast();
+  res.status(400).json({ error: err.message || 'Błąd żądania' });
 });
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } })));
