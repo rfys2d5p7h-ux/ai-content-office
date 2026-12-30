@@ -8,6 +8,7 @@ module.exports = async function run(ctx) {
     voicePreset = 'pl_female',
     subtitles,
     voiceover,
+    musicEnabled = true,
     musicUrl = null,
     price = '',
     endSlideFile = null,
@@ -29,12 +30,15 @@ module.exports = async function run(ctx) {
 
   let voicePath = null;
   if (voiceover) {
-    voicePath = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-voice.wav`);
-    await ctx.tools.synthesizeSpeech(
-      voiceoverText || headline || caption || 'Nowa reklama',
-      voicePath,
-      voicePreset
-    );
+    const candidate = ctx.tools.path.join(ctx.tools.outputsDir, `${base}-${stamp}-voice.wav`);
+    try {
+      await ctx.tools.synthesizeSpeech(
+        voiceoverText || headline || caption || 'Nowa reklama',
+        candidate,
+        voicePreset
+      );
+      if (ctx.tools.fs.existsSync(candidate)) voicePath = candidate;
+    } catch {}
   }
 
   const fontFile = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
@@ -68,8 +72,9 @@ module.exports = async function run(ctx) {
   );
   const slideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
 
-  const musicFile = musicUrl
-    ? ctx.tools.path.join(ctx.tools.root, musicUrl.replace(/^\//, ''))
+  const effectiveMusicUrl = musicEnabled === false ? null : musicUrl;
+  const musicFile = effectiveMusicUrl
+    ? ctx.tools.path.join(ctx.tools.root, effectiveMusicUrl.replace(/^\//, ''))
     : null;
   const hasMusic = Boolean(musicFile && ctx.tools.fs.existsSync(musicFile));
 
@@ -92,62 +97,38 @@ module.exports = async function run(ctx) {
     );
 
     const mainArgs = ['-y', '-i', inputPath];
-    if (voicePath && ctx.tools.fs.existsSync(voicePath)) {
-      mainArgs.push(
-        '-i',
-        voicePath,
-        '-filter_complex',
-        `[0:v]${vf}[v]`,
-        '-map',
-        '[v]',
-        '-map',
-        '1:a',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        '28',
-        '-c:a',
-        'aac',
-        '-shortest',
-        mainFile
+    const filters = [`[0:v]${vf}[v]`];
+    let audioMap = null;
+
+    if (voicePath && hasMusic) {
+      mainArgs.push('-i', voicePath, '-stream_loop', '-1', '-i', musicFile);
+      filters.push(
+        '[1:a]volume=1.15[va]',
+        '[2:a]volume=0.22[ma]',
+        '[va][ma]amix=inputs=2:duration=first:dropout_transition=2,volume=1.2[aout]'
       );
+      audioMap = '[aout]';
+    } else if (voicePath) {
+      mainArgs.push('-i', voicePath);
+      audioMap = '1:a';
     } else if (hasMusic) {
+      mainArgs.push('-stream_loop', '-1', '-i', musicFile);
+      filters.push('[1:a]volume=0.45[aout]');
+      audioMap = '[aout]';
+    }
+
+    if (audioMap) {
       mainArgs.push(
-        '-stream_loop',
-        '-1',
-        '-i',
-        musicFile,
-        '-filter_complex',
-        `[0:v]${vf}[v]`,
-        '-map',
-        '[v]',
-        '-map',
-        '1:a',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        '28',
-        '-c:a',
-        'aac',
-        '-shortest',
-        mainFile
+        '-filter_complex', filters.join(';'),
+        '-map', '[v]', '-map', audioMap,
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+        '-c:a', 'aac', '-shortest', mainFile
       );
     } else {
       mainArgs.push(
-        '-vf',
-        vf,
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-crf',
-        '28',
-        '-an',
-        mainFile
+        '-vf', vf,
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
+        '-an', mainFile
       );
     }
     await ctx.tools.execFFmpeg(mainArgs);
@@ -187,35 +168,16 @@ module.exports = async function run(ctx) {
       }
     }
 
-    const endAudioArgs =
-      !voicePath && hasMusic
-        ? ['-stream_loop', '-1', '-i', musicFile]
-        : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo'];
+    const endAudioArgs = hasMusic
+      ? ['-stream_loop', '-1', '-i', musicFile]
+      : ['-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo'];
 
     await ctx.tools.execFFmpeg([
-      '-y',
-      '-loop',
-      '1',
-      '-t',
-      String(slideSec),
-      '-i',
-      endPath,
-      ...endAudioArgs,
-      '-t',
-      String(slideSec),
-      '-vf',
-      endFilters.join(','),
-      '-map',
-      '0:v',
-      '-map',
-      '1:a',
-      '-c:v',
-      'libx264',
-      '-preset',
-      'ultrafast',
-      '-c:a',
-      'aac',
-      '-shortest',
+      '-y', '-loop', '1', '-t', String(slideSec), '-i', endPath,
+      ...endAudioArgs, '-t', String(slideSec),
+      '-vf', endFilters.join(','),
+      '-map', '0:v', '-map', '1:a',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', '-shortest',
       endClip
     ]);
 
@@ -230,36 +192,13 @@ module.exports = async function run(ctx) {
     );
 
     await ctx.tools.execFFmpeg([
-      '-y',
-      '-f',
-      'concat',
-      '-safe',
-      '0',
-      '-i',
-      listPath,
-      '-c',
-      'copy',
-      outPath
+      '-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outPath
     ]).catch(async () => {
       await ctx.tools.execFFmpeg([
-        '-y',
-        '-i',
-        mainFile,
-        '-i',
-        endClip,
-        '-filter_complex',
-        '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
-        '-map',
-        '[v]',
-        '-map',
-        '[a]',
-        '-c:v',
-        'libx264',
-        '-preset',
-        'ultrafast',
-        '-c:a',
-        'aac',
-        outPath
+        '-y', '-i', mainFile, '-i', endClip,
+        '-filter_complex', '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]',
+        '-map', '[v]', '-map', '[a]',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', outPath
       ]);
     });
   }
