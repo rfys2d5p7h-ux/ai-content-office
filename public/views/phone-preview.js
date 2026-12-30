@@ -2,8 +2,11 @@ import {
   DEFAULT_MUSIC,
   buildTags,
   escapeHtml,
+  getEffectiveStatus,
   getFeedUrl,
+  getStatusLabel,
   getStoriesUrl,
+  hasRenderedVariants,
   normalizeLayout,
   renderGrid3x3
 } from '../core/ui-core.js';
@@ -29,22 +32,30 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
   activeSlide = 0;
   showEditPanel = false;
   activeGridSlot = 'title';
+  let submitting = false;
 
-  const getDraft = () => {
-    const saved = store.getState().drafts.reviewDrafts?.[session.id] || {};
+  const getCurrentSession = () => {
+    const list = store.getState().db?.sessions || [];
+    return list.find((s) => s.id === session.id) || session;
+  };
+
+  const getDraft = (cur) => {
+    const saved = store.getState().drafts.reviewDrafts?.[cur.id] || {};
     return {
-      headline: saved.headline ?? session.headline ?? session.title ?? '',
-      keywords: saved.keywords ?? session.keywords ?? '',
-      price: saved.price ?? session.price ?? '',
-      endSlideText: saved.endSlideText ?? session.endSlideText ?? 'Sprawdź teraz!',
-      textBgColor: saved.textBgColor ?? session.textBgColor ?? 'rgba(0,0,0,0.62)',
-      voicePreset: saved.voicePreset ?? session.voicePreset ?? 'pl_female',
-      musicUrl: saved.musicUrl ?? session.musicUrl ?? DEFAULT_MUSIC[0].url,
-      caption: saved.caption ?? session.caption ?? '',
-      publishAt: saved.publishAt ?? session.publishAt ?? '',
-      endSlideSec: Number(saved.endSlideSec ?? session.endSlideSec ?? 4),
-      endSlideLayout: normalizeLayout(saved.endSlideLayout ?? session.endSlideLayout),
-      tags: Array.isArray(saved.tags) ? saved.tags : buildTags(session, saved)
+      headline: saved.headline ?? cur.headline ?? cur.title ?? '',
+      keywords: saved.keywords ?? cur.keywords ?? '',
+      price: saved.price ?? cur.price ?? '',
+      endSlideText: saved.endSlideText ?? cur.endSlideText ?? 'Sprawdź teraz!',
+      textBgColor: saved.textBgColor ?? cur.textBgColor ?? 'rgba(0,0,0,0.62)',
+      voicePreset: saved.voicePreset ?? cur.voicePreset ?? 'pl_female',
+      musicEnabled: saved.musicEnabled ?? cur.musicEnabled ?? true,
+      muteOriginalAudio: saved.muteOriginalAudio ?? cur.muteOriginalAudio ?? false,
+      musicUrl: saved.musicUrl ?? cur.musicUrl ?? DEFAULT_MUSIC[0].url,
+      caption: saved.caption ?? cur.caption ?? '',
+      publishAt: saved.publishAt ?? cur.publishAt ?? '',
+      endSlideSec: Number(saved.endSlideSec ?? cur.endSlideSec ?? 4),
+      endSlideLayout: normalizeLayout(saved.endSlideLayout ?? cur.endSlideLayout),
+      tags: Array.isArray(saved.tags) ? saved.tags : buildTags(cur, saved)
     };
   };
 
@@ -54,14 +65,22 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
   };
 
   const paint = () => {
-    const d = getDraft();
+    const cur = getCurrentSession();
+    const d = getDraft(cur);
+    const status = getEffectiveStatus(cur);
+    const isBusy = status === 'compiling' || status === 'processing';
+    const rendered = hasRenderedVariants(cur);
     const isFeed = activeSlide === 1;
     const formatLabel = isFeed ? '1080×1350 — W feedzie / Facebook' : '1080×1920 — Historia / Reels';
-    const videoUrl = isFeed ? getFeedUrl(session) : getStoriesUrl(session);
-    const musicOptions = session.musicOptions?.length ? session.musicOptions : DEFAULT_MUSIC;
+    const videoUrl = isFeed ? getFeedUrl(cur) : getStoriesUrl(cur);
+    const musicOptions = cur.musicOptions?.length ? cur.musicOptions : DEFAULT_MUSIC;
+
+    const videoWorker = (store.getState().db?.workers || []).find((w) => w.id === 'w-video');
+    const lastError = (store.getState().db?.errorLogs || [])[0];
+
     const gridWidget = renderGrid3x3(d.endSlideLayout, (row, col) => {
       const nextLayout = normalizeLayout({ ...d.endSlideLayout, [activeGridSlot]: { row, col } });
-      store.setReviewDraft(session.id, { endSlideLayout: nextLayout });
+      store.setReviewDraft(cur.id, { endSlideLayout: nextLayout });
       paint();
     });
 
@@ -69,10 +88,28 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
       <div class="row-between">
         <div>
           <strong>${escapeHtml(formatLabel)}</strong>
-          <div class="muted small-meta">Przesuń palcem lub kliknij strzałkę, aby przełączyć format</div>
+          <div class="muted small-meta">
+            Status: <span class="status-pill status-${escapeHtml(status)}">${escapeHtml(getStatusLabel(status))}</span>
+            · ${rendered ? 'Wariant wyrenderowany' : 'Oryginał (brak nowego pliku)'}
+          </div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal>✕</button>
       </div>
+
+      ${isBusy ? `
+        <div class="card" style="background:var(--surface-2);border-left:3px solid var(--accent,#7c3aed);">
+          <strong>Trwa kompilacja wideo...</strong>
+          <div class="muted small-meta">Worker: ${escapeHtml(videoWorker?.lastLog || 'Przetwarzanie')} (${Number(videoWorker?.progress) || 0}%)</div>
+        </div>
+      ` : ''}
+
+      ${status === 'rework' && lastError ? `
+        <div class="card" style="background:var(--surface-2);border-left:3px solid #ef4444;">
+          <strong>Ostatni błąd renderu</strong>
+          <div class="muted small-meta" style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(lastError.message)}</div>
+        </div>
+      ` : ''}
+
       <div style="display:flex;justify-content:center;align-items:center;gap:10px;">
         <button type="button" class="btn btn-sm" data-slide-prev>←</button>
         <div class="phone-frame" data-phone-swipe>
@@ -80,7 +117,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
           </div>
           <div class="phone-screen-modal" style="position:relative;aspect-ratio:${isFeed ? '4/5' : '9/16'};background:#000;overflow:hidden;">
-            ${videoUrl ? `<video src="${escapeHtml(videoUrl)}" controls playsinline style="width:100%;height:100%;object-fit:cover;"></video>` : ''}
+            ${videoUrl ? `<video src="${escapeHtml(videoUrl)}" controls playsinline style="width:100%;height:100%;object-fit:cover;"></video>` : '<div class="muted" style="padding:16px;">Brak pliku wideo</div>'}
             <div style="position:absolute;max-width:84%;padding:4px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fff;font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.title)}">${escapeHtml(d.headline)}</div>
             ${d.price ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fcd34d;font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.price)}">${escapeHtml(d.price)}</div>` : ''}
             ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#a78bfa;font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
@@ -93,11 +130,13 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
         </div>
         <button type="button" class="btn btn-sm" data-slide-next>→</button>
       </div>
+
       <div class="btn-row" style="justify-content:center;">
-        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve">Zatwierdź</button>
+        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve" ${submitting || isBusy ? 'disabled' : ''}>Zatwierdź</button>
         <button type="button" class="btn btn-sm" data-toggle-edit>${showEditPanel ? 'Ukryj poprawki' : 'Popraw'}</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-modal-decision="rework">Do poprawy</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-modal-decision="rework" ${submitting ? 'disabled' : ''}>Do poprawy</button>
       </div>
+
       ${showEditPanel ? `
         <div class="card" style="background:var(--surface-2);">
           <div class="row-between">
@@ -114,6 +153,10 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           <div class="form-row-2">
             <div><label class="field-label">Cena</label><input class="input" data-ed="price" value="${escapeHtml(d.price)}" /></div>
             <div><label class="field-label">Tło tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
+          </div>
+          <div class="checks-row">
+            <label><input type="checkbox" data-ed-bool="muteOriginalAudio" ${d.muteOriginalAudio ? 'checked' : ''} /> Usuń oryginalny dźwięk wideo</label>
+            <label><input type="checkbox" data-ed-bool="musicEnabled" ${d.musicEnabled ? 'checked' : ''} /> Muzyka w tle</label>
           </div>
           <div class="form-row-2">
             <div><label class="field-label">Muzyka</label><select class="input" data-ed="musicUrl">${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${d.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select></div>
@@ -153,35 +196,47 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
 
     box.querySelectorAll('[data-ed]').forEach((el) => {
       el.addEventListener('input', () => {
-        store.setReviewDraft(session.id, { [el.dataset.ed]: el.dataset.ed === 'endSlideSec' ? Number(el.value) || 4 : el.value }, true);
+        store.setReviewDraft(cur.id, { [el.dataset.ed]: el.dataset.ed === 'endSlideSec' ? Number(el.value) || 4 : el.value }, true);
+      });
+    });
+
+    box.querySelectorAll('[data-ed-bool]').forEach((el) => {
+      el.addEventListener('change', () => {
+        store.setReviewDraft(cur.id, { [el.dataset.edBool]: Boolean(el.checked) });
+        paint();
       });
     });
 
     box.querySelectorAll('[data-rm-tag]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        store.setReviewDraft(session.id, { tags: d.tags.filter((t) => t !== btn.dataset.rmTag) });
+        store.setReviewDraft(cur.id, { tags: d.tags.filter((t) => t !== btn.dataset.rmTag) });
         paint();
       });
     });
 
     box.querySelector('[data-fetch-kw]')?.addEventListener('click', async () => {
-      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(getDraft().headline)}`).then((r) => r.json()).catch(() => ({ primary: [], extra: [] }));
+      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(getDraft(cur).headline)}`).then((r) => r.json()).catch(() => ({ primary: [], extra: [] }));
       const tags = [...new Set([...(res.primary || []), ...(d.tags || [])])].slice(0, 12);
-      store.setReviewDraft(session.id, { keywords: (res.primary || []).join(', '), tags });
+      store.setReviewDraft(cur.id, { keywords: (res.primary || []).join(', '), tags });
       paint();
     });
 
     box.querySelectorAll('[data-modal-decision]').forEach((btn) => {
       btn.addEventListener('click', async () => {
+        if (submitting) return;
+        submitting = true;
+        paint();
         try {
-          const payload = { decision: btn.dataset.modalDecision, ...getDraft() };
+          const payload = { decision: btn.dataset.modalDecision, ...getDraft(cur) };
           payload.suggestedTags = payload.tags;
-          await api.submitSessionDecision(session.id, payload);
+          await api.submitSessionDecision(cur.id, payload);
           store.setDb(await api.getState());
           onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'Odesłano do poprawy.');
           close();
         } catch (err) {
+          submitting = false;
           onUpdated?.(`Błąd: ${err.message || 'Nie udało się zapisać decyzji.'}`);
+          paint();
         }
       });
     });
