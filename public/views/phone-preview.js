@@ -173,12 +173,16 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
 
     box.querySelectorAll('[data-modal-decision]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const payload = { decision: btn.dataset.modalDecision, ...getDraft() };
-        payload.suggestedTags = payload.tags;
-        await api.submitSessionDecision(session.id, payload);
-        store.setDb(await api.getState());
-        onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'Odesłano do poprawy.');
-        close();
+        try {
+          const payload = { decision: btn.dataset.modalDecision, ...getDraft() };
+          payload.suggestedTags = payload.tags;
+          await api.submitSessionDecision(session.id, payload);
+          store.setDb(await api.getState());
+          onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'Odesłano do poprawy.');
+          close();
+        } catch (err) {
+          onUpdated?.(`Błąd: ${err.message || 'Nie udało się zapisać decyzji.'}`);
+        }
       });
     });
   };
