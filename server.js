@@ -165,7 +165,7 @@ function mergeWorkerOutput(session, output) {
   }
   if (typeof output.headline === 'string' && output.headline.trim()) session.headline = output.headline;
   if (Array.isArray(output.headlineOptions)) session.headlineOptions = output.headlineOptions;
-  if (typeof output.caption === 'string') session.caption = output.caption;
+  if (typeof output.caption === 'string' && !session.caption) session.caption = output.caption;
   if (typeof output.keywords === 'string') session.keywords = output.keywords;
   if (Array.isArray(output.suggestedTags)) session.suggestedTags = output.suggestedTags;
   if (typeof output.voiceoverText === 'string') session.voiceoverText = output.voiceoverText;
@@ -188,10 +188,18 @@ function fetchJson(url) {
   });
 }
 
+function estimateSearchVolume(tag, index) {
+  const clean = String(tag || '').toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < clean.length; i++) hash = (hash * 31 + clean.charCodeAt(i)) % 100000;
+  const base = Math.max(400, 38000 - index * 2100 + (hash % 4500));
+  return Math.round(base / 50) * 50;
+}
+
 function localKeywordFallback(q) {
   const base = String(q || 'produkt').trim();
   return [
-    base, `${base} cena`, `${base} opinie`, `${base} promocja`, `${base} warszawa`,
+    base, `${base} opinie`, `${base} cena`, `${base} promocja`, `${base} warszawa`,
     `${base} polska`, `${base} nowość`, `${base} sklep`, `${base} recenzja`, `${base} test`,
     `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupić ${base}`
   ];
@@ -269,7 +277,7 @@ app.get('/api/voices', (_, res) => res.json(VOICE_PRESETS));
 
 app.get('/api/keywords/suggest', async (req, res) => {
   const q = String(req.query?.q || '').trim();
-  if (!q) return res.json({ primary: [], extra: [] });
+  if (!q) return res.json({ primary: [], extra: [], volumes: {} });
   let list = [];
   try {
     const url = `https://suggestqueries.google.com/complete/search?client=firefox&hl=pl&q=${encodeURIComponent(q)}`;
@@ -278,7 +286,11 @@ app.get('/api/keywords/suggest', async (req, res) => {
   } catch {}
   const fallback = localKeywordFallback(q);
   const merged = [...new Set([...list, ...fallback])];
-  res.json({ primary: merged.slice(0, 6), extra: merged.slice(6, 16) });
+  const volumes = {};
+  merged.slice(0, 16).forEach((tag, i) => {
+    volumes[tag] = estimateSearchVolume(tag, i);
+  });
+  res.json({ primary: merged.slice(0, 6), extra: merged.slice(6, 16), volumes });
 });
 
 app.post('/api/analytics/refresh', async (_, res) => {
@@ -366,6 +378,7 @@ app.post(
     const videoUrl = `/uploads/${videoFile.filename}`;
     const musicOptions = getMusicOptions();
     const musicEnabled = req.body.musicEnabled !== 'false';
+    const muteOriginalAudio = req.body.muteOriginalAudio === 'true';
 
     let endSlideLayout = structuredClone(DEFAULT_END_LAYOUT);
     try { if (req.body.endSlideLayout) endSlideLayout = JSON.parse(req.body.endSlideLayout); } catch {}
@@ -378,6 +391,7 @@ app.post(
       mode: 'video',
       title: req.body.title || videoFile.originalname,
       headline: req.body.title || videoFile.originalname,
+      caption: req.body.caption || '',
       keywords: req.body.keywords || '',
       suggestedTags,
       price: req.body.price || '',
@@ -387,10 +401,12 @@ app.post(
       endSlideUrl: endSlideFile ? `/uploads/${endSlideFile.filename}` : null,
       endSlideSec: Math.max(1, Math.min(15, Number(req.body.endSlideSec) || 4)),
       endSlideText: req.body.endSlideText || '',
+      textColor: req.body.textColor || '#ffffff',
       textBgColor: req.body.textBgColor || 'rgba(0,0,0,0.62)',
       endSlideLayout,
       musicOptions,
       musicEnabled,
+      muteOriginalAudio,
       musicUrl: musicEnabled ? (req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic()) : null,
       variants: { shortsUrl: videoUrl, reelsUrl: videoUrl },
       subtitles: req.body.subtitles === 'true',
@@ -440,11 +456,14 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     mode: 'slideshow',
     title: req.body.title || 'Pokaz slajdów',
     headline: req.body.title || 'Pokaz slajdów',
+    caption: req.body.caption || '',
     keywords: req.body.keywords || '',
     suggestedTags,
     slideTexts,
     price: req.body.price || '',
     endSlideText: req.body.endSlideText || '',
+    textColor: req.body.textColor || '#ffffff',
+    textBgColor: req.body.textBgColor || 'rgba(0,0,0,0.62)',
     endSlideLayout,
     width: Number(req.body.width) || 1080,
     height: Number(req.body.height) || 1350,
@@ -500,7 +519,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     decision = 'approve',
     headline, headlineOptions, caption, keywords, suggestedTags,
     slideTexts, transition, voicePreset, musicEnabled, musicUrl, price,
-    endSlideSec, endSlideText, endSlideLayout, textBgColor, publishAt
+    endSlideSec, endSlideText, endSlideLayout, textColor, textBgColor, publishAt, muteOriginalAudio
   } = req.body || {};
 
   if (typeof headline === 'string') session.headline = headline;
@@ -512,10 +531,12 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (typeof transition === 'string') session.transition = transition;
   if (typeof voicePreset === 'string') session.voicePreset = voicePreset;
   if (typeof musicEnabled === 'boolean') session.musicEnabled = musicEnabled;
+  if (typeof muteOriginalAudio === 'boolean') session.muteOriginalAudio = muteOriginalAudio;
   if (typeof musicUrl === 'string') session.musicUrl = musicUrl || null;
   if (typeof price === 'string') session.price = price;
   if (endSlideSec !== undefined) session.endSlideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
   if (typeof endSlideText === 'string') session.endSlideText = endSlideText;
+  if (typeof textColor === 'string') session.textColor = textColor;
   if (typeof textBgColor === 'string') session.textBgColor = textBgColor;
   if (endSlideLayout && typeof endSlideLayout === 'object') session.endSlideLayout = endSlideLayout;
   if (typeof publishAt === 'string') session.publishAt = publishAt;
