@@ -79,17 +79,14 @@ function renderHistoryList(sessions, handlers, emptyText) {
     <div class="ready-list">
       ${sessions.map((s) => {
         const st = getEffectiveStatus(s);
-        const storiesUrl = getStoriesUrl(s);
-        const feedUrl = getFeedUrl(s);
         const isSlideshow = s.mode === 'slideshow';
         const createdAt = s.createdAt ? s.createdAt.slice(0, 16).replace('T', ' ') : '—';
-        const canApprove = ['pending_approval', 'processing', 'rework', 'compiling'].includes(st);
         const canPublish = st === 'approved_unpublished';
 
         return `
-          <div class="ready-item">
-            <div class="row-between">
-              <div>
+          <div class="ready-item" style="cursor:pointer;" data-open-history-preview="${escapeHtml(s.id)}">
+            <div class="row-between" style="gap:10px;">
+              <div style="min-width:0;">
                 <strong>${isSlideshow ? '🖼️' : '🎬'} ${escapeHtml(s.headline || s.title || 'Bez tytułu')}</strong>
                 <div class="muted small-meta">
                   ${escapeHtml(s.keywords || 'Brak słów kluczowych')}
@@ -97,20 +94,10 @@ function renderHistoryList(sessions, handlers, emptyText) {
                   · ${escapeHtml(createdAt)}
                 </div>
               </div>
-              <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
-            </div>
-
-            ${(storiesUrl || feedUrl) ? `
-              <div class="form-row-2">
-                ${storiesUrl ? `<div><span class="field-label">Podgląd (9:16)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(storiesUrl)}"></video></div>` : ''}
-                ${feedUrl && feedUrl !== storiesUrl ? `<div><span class="field-label">Podgląd (4:5)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(feedUrl)}"></video></div>` : ''}
+              <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+                ${canPublish ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
               </div>
-            ` : ''}
-
-            <div class="btn-row">
-              <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">Podgląd w telefonie</button>
-              ${canApprove ? `<button type="button" class="btn btn-primary btn-sm" data-preview-session="${escapeHtml(s.id)}">Akceptacja / Popraw</button>` : ''}
-              ${canPublish ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
             </div>
           </div>
         `;
@@ -329,12 +316,16 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       handlers.rerender();
     });
 
-    container.querySelectorAll('[data-preview-session]').forEach((b) => {
-      const s = sessions.find((x) => x.id === b.dataset.previewSession);
-      b.addEventListener('click', () => s && handlers.openPreview(s));
+    container.querySelectorAll('[data-open-history-preview]').forEach((card) => {
+      const s = sessions.find((x) => x.id === card.dataset.openHistoryPreview);
+      card.addEventListener('click', () => s && handlers.openPreview(s));
     });
+
     container.querySelectorAll('[data-publish-session]').forEach((b) => {
-      b.addEventListener('click', () => handlers.publishSession(b.dataset.publishSession));
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlers.publishSession(b.dataset.publishSession);
+      });
     });
 
     if (!createExpanded) return;
