@@ -22,6 +22,16 @@ let studioRatio = '9:16'; // '9:16' | '4:5'
 let studioSlideTexts = '';
 let studioMediaUrls = [];
 
+// Сохраняем реальные File-объекты между rerender(), чтобы FormData не уходил пустым
+let studioVideoFile = null;
+let studioEndSlideFile = null;
+let studioPhotoFiles = [];
+
+// Настройки звука для слайд-шоу и видео
+let studioSlideVoiceover = true;
+let studioSlideMusicEnabled = true;
+let studioSlideMusicUrl = '';
+
 function posStyle(cell) {
   const r = Number(cell?.row ?? 1);
   const c = Number(cell?.col ?? 1);
@@ -38,13 +48,20 @@ function revokeMediaUrls() {
   studioMediaUrls = [];
 }
 
+function clearStoredFiles() {
+  revokeMediaUrls();
+  studioVideoFile = null;
+  studioEndSlideFile = null;
+  studioPhotoFiles = [];
+}
+
 function renderPhoneOverlay(layout) {
   const slides = studioSlideTexts
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const titleText = studioTitle || 'NagÅÃ³wek';
-  const slideHint = studioMode === 'slideshow' && slides.length ? ` Â· ${slides[0]}` : '';
+  const titleText = studioTitle || 'Nagłówek';
+  const slideHint = studioMode === 'slideshow' && slides.length ? ` · ${slides[0]}` : '';
 
   return `
     <div style="position:absolute;max-width:86%;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,.74);color:#fff;font-weight:700;font-size:12px;pointer-events:none;${posStyle(layout.title)}" data-pv-title>${escapeHtml(titleText + slideHint)}</div>
@@ -65,7 +82,7 @@ function renderHistoryList(sessions, handlers, emptyText) {
         const storiesUrl = getStoriesUrl(s);
         const feedUrl = getFeedUrl(s);
         const isSlideshow = s.mode === 'slideshow';
-        const createdAt = s.createdAt ? s.createdAt.slice(0, 16).replace('T', ' ') : 'â';
+        const createdAt = s.createdAt ? s.createdAt.slice(0, 16).replace('T', ' ') : '—';
         const canApprove = ['pending_approval', 'processing', 'rework', 'compiling'].includes(st);
         const canPublish = st === 'approved_unpublished';
 
@@ -73,11 +90,11 @@ function renderHistoryList(sessions, handlers, emptyText) {
           <div class="ready-item">
             <div class="row-between">
               <div>
-                <strong>${isSlideshow ? 'ð¼' : 'ð¬'} ${escapeHtml(s.headline || s.title || 'Bez tytuÅu')}</strong>
+                <strong>${isSlideshow ? '🖼️' : '🎬'} ${escapeHtml(s.headline || s.title || 'Bez tytułu')}</strong>
                 <div class="muted small-meta">
-                  ${escapeHtml(s.keywords || 'Brak sÅÃ³w kluczowych')}
-                  ${s.price ? ` Â· <strong>${escapeHtml(s.price)}</strong>` : ''}
-                  Â· ${escapeHtml(createdAt)}
+                  ${escapeHtml(s.keywords || 'Brak słów kluczowych')}
+                  ${s.price ? ` · <strong>${escapeHtml(s.price)}</strong>` : ''}
+                  · ${escapeHtml(createdAt)}
                 </div>
               </div>
               <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
@@ -85,13 +102,13 @@ function renderHistoryList(sessions, handlers, emptyText) {
 
             ${(storiesUrl || feedUrl) ? `
               <div class="form-row-2">
-                ${storiesUrl ? `<div><span class="field-label">PodglÄd (9:16)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(storiesUrl)}"></video></div>` : ''}
-                ${feedUrl && feedUrl !== storiesUrl ? `<div><span class="field-label">PodglÄd (4:5)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(feedUrl)}"></video></div>` : ''}
+                ${storiesUrl ? `<div><span class="field-label">Podgląd (9:16)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(storiesUrl)}"></video></div>` : ''}
+                ${feedUrl && feedUrl !== storiesUrl ? `<div><span class="field-label">Podgląd (4:5)</span><video controls playsinline preload="metadata" class="session-video" src="${escapeHtml(feedUrl)}"></video></div>` : ''}
               </div>
             ` : ''}
 
             <div class="btn-row">
-              <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">PodglÄd w telefonie</button>
+              <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">Podgląd w telefonie</button>
               ${canApprove ? `<button type="button" class="btn btn-primary btn-sm" data-preview-session="${escapeHtml(s.id)}">Akceptacja / Popraw</button>` : ''}
               ${canPublish ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj</button>` : ''}
             </div>
@@ -107,6 +124,14 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   const sessions = Array.isArray(state.db.sessions) ? state.db.sessions : [];
   const voiceOpts = Object.entries(voices)
     .map(([k, v]) => `<option value="${escapeHtml(k)}" ${state.drafts.voicePreset === k ? 'selected' : ''}>${escapeHtml(v.label || k)}</option>`)
+    .join('');
+
+  const musicList = Array.isArray(state.db.musicOptions) && state.db.musicOptions.length
+    ? state.db.musicOptions
+    : DEFAULT_MUSIC;
+  const activeMusicUrl = studioSlideMusicUrl || state.drafts.musicUrl || musicList[0]?.url || '';
+  const musicOpts = musicList
+    .map((m) => `<option value="${escapeHtml(m.url)}" ${activeMusicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label || m.url)}</option>`)
     .join('');
 
   if (deptId === 'content') {
@@ -130,11 +155,11 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       <div class="card">
         <div class="card-head">
           <div>
-            <h2 style="margin:0;">Content â historia materiaÅÃ³w</h2>
-            <div class="muted small-meta">Razem: ${sessions.length} Â· Do akceptacji: ${pendingCount}</div>
+            <h2 style="margin:0;">Content — historia materiałów</h2>
+            <div class="muted small-meta">Razem: ${sessions.length} · Do akceptacji: ${pendingCount}</div>
           </div>
           <button type="button" class="btn btn-primary" data-toggle-create>
-            ${createExpanded ? 'ZwiÅ tworzenie treÅci' : '+ UtwÃ³rz treÅÄ'}
+            ${createExpanded ? 'Zwiń tworzenie treści' : '+ Utwórz treść'}
           </button>
         </div>
 
@@ -142,28 +167,28 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <div class="studio-layout">
             <div class="card" style="background:var(--surface-2);">
               <div class="card">
-                <h3 style="margin:0;">1. WspÃ³lne dane</h3>
-                <label class="field-label">Nazwa / nagÅÃ³wek</label>
+                <h3 style="margin:0;">1. Wspólne dane</h3>
+                <label class="field-label">Nazwa / nagłówek</label>
                 <div style="display:flex;gap:8px;">
-                  <input type="text" class="input" data-common-title value="${escapeHtml(studioTitle)}" placeholder="Np. Nowa kolekcja butÃ³w PL" />
+                  <input type="text" class="input" data-common-title value="${escapeHtml(studioTitle)}" placeholder="Np. Nowa kolekcja butów PL" />
                   <button type="button" class="btn btn-sm" data-kw-fetch>Pobierz tagi</button>
                 </div>
                 <div class="form-row-2">
                   <div>
-                    <label class="field-label">SÅowa kluczowe</label>
-                    <input type="text" class="input" data-common-kw value="${escapeHtml(studioKeywords)}" placeholder="promocja, opinie, nowoÅÄ" />
+                    <label class="field-label">Słowa kluczowe</label>
+                    <input type="text" class="input" data-common-kw value="${escapeHtml(studioKeywords)}" placeholder="promocja, opinie, nowość" />
                   </div>
                   <div>
                     <label class="field-label">Cena (opcjonalnie)</label>
-                    <input type="text" class="input" data-common-price value="${escapeHtml(studioPrice)}" placeholder="199 zÅ" />
+                    <input type="text" class="input" data-common-price value="${escapeHtml(studioPrice)}" placeholder="199 zł" />
                   </div>
                 </div>
-                <label class="field-label">CTA na slajdzie koÅcowym (opcjonalnie)</label>
-                <input type="text" class="input" data-common-cta value="${escapeHtml(studioCta)}" placeholder="SprawdÅº w linku w bio" />
+                <label class="field-label">CTA na slajdzie końcowym (opcjonalnie)</label>
+                <input type="text" class="input" data-common-cta value="${escapeHtml(studioCta)}" placeholder="Sprawdź w linku w bio" />
 
-                <div class="field-label">Wybrane tagi (kliknij Ã aby usunÄÄ)</div>
+                <div class="field-label">Wybrane tagi (kliknij × aby usunąć)</div>
                 <div class="tags-wrap" data-studio-tags>
-                  ${studioTags.map((t) => `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} Ã</button>`).join('') || '<span class="muted small-meta">Brak wybranych tagÃ³w</span>'}
+                  ${studioTags.map((t) => `<button type="button" class="tag-chip" data-rm-studio-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('') || '<span class="muted small-meta">Brak wybranych tagów</span>'}
                 </div>
                 ${studioExtraTags.length ? `
                   <div class="field-label">Dodatkowe tagi</div>
@@ -175,26 +200,33 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
               <div class="card">
                 <div class="row-between">
-                  <h3 style="margin:0;">2. Wybierz ÅºrÃ³dÅo</h3>
+                  <h3 style="margin:0;">2. Wybierz źródło</h3>
                   <div class="segmented">
                     <button type="button" class="seg-btn ${studioMode === 'video' ? 'is-active' : ''}" data-mode="video">Wideo</button>
-                    <button type="button" class="seg-btn ${studioMode === 'slideshow' ? 'is-active' : ''}" data-mode="slideshow">Pokaz slajdÃ³w</button>
+                    <button type="button" class="seg-btn ${studioMode === 'slideshow' ? 'is-active' : ''}" data-mode="slideshow">Pokaz slajdów</button>
                   </div>
                 </div>
 
                 ${studioMode === 'video' ? `
                   <form class="card" style="background:var(--surface-2);" data-video-form enctype="multipart/form-data">
                     <div class="form-row-2">
-                      <div><label class="field-label">Plik wideo</label><input type="file" name="video" accept="video/*" class="input" data-video-file required /></div>
-                      <div><label class="field-label">Slajd koÅcowy (opcjonalnie)</label><input type="file" name="endSlide" accept="image/*" class="input" /></div>
+                      <div>
+                        <label class="field-label">Plik wideo${studioVideoFile ? ` (${escapeHtml(studioVideoFile.name)})` : ''}</label>
+                        <input type="file" name="video" accept="video/*" class="input" data-video-file />
+                      </div>
+                      <div>
+                        <label class="field-label">Slajd końcowy (opcjonalnie)${studioEndSlideFile ? ` (${escapeHtml(studioEndSlideFile.name)})` : ''}</label>
+                        <input type="file" name="endSlide" accept="image/*" class="input" data-end-slide-file />
+                      </div>
                     </div>
                     <div class="form-row-2">
-                      <div><label class="field-label">GÅos lektora</label><select name="voicePreset" class="input">${voiceOpts}</select></div>
-                      <div><label class="field-label">Czas slajdu koÅcowego (s)</label><input type="number" name="endSlideSec" min="1" max="15" value="4" class="input" /></div>
+                      <div><label class="field-label">Głos lektora</label><select name="voicePreset" class="input">${voiceOpts}</select></div>
+                      <div><label class="field-label">Czas slajdu końcowego (s)</label><input type="number" name="endSlideSec" min="1" max="15" value="4" class="input" /></div>
                     </div>
                     <div class="checks-row">
                       <label><input type="checkbox" name="subtitles" checked /> Napisy</label>
                       <label><input type="checkbox" name="voiceover" checked /> Lektor PL</label>
+                      <label><input type="checkbox" name="musicEnabled" checked /> Muzyka w tle</label>
                     </div>
                     <button type="submit" class="btn btn-primary">Uruchom wideo</button>
                   </form>
@@ -203,13 +235,33 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                     <label class="field-label">Teksty na slajdach (oddzielone przecinkiem)</label>
                     <input type="text" name="slideTextsJson" class="input" data-slide-texts value="${escapeHtml(studioSlideTexts)}" placeholder="Slajd 1, Slajd 2, Slajd 3" />
                     <div class="form-row-2">
-                      <select name="size" class="input">
-                        <option value="1080x1350">4:5 (Feed)</option>
-                        <option value="1080x1920">9:16 (Stories)</option>
-                      </select>
-                      <input type="file" name="photos" accept="image/*" multiple class="input" data-photos-file required />
+                      <div>
+                        <label class="field-label">Format</label>
+                        <select name="size" class="input">
+                          <option value="1080x1350">4:5 (Feed)</option>
+                          <option value="1080x1920">9:16 (Stories)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label class="field-label">Zdjęcia${studioPhotoFiles.length ? ` (${studioPhotoFiles.length} szt.)` : ''}</label>
+                        <input type="file" name="photos" accept="image/*" multiple class="input" data-photos-file />
+                      </div>
                     </div>
-                    <button type="submit" class="btn btn-primary">Generuj pokaz slajdÃ³w</button>
+                    <div class="form-row-2">
+                      <div>
+                        <label class="field-label">Głos lektora</label>
+                        <select name="voicePreset" class="input">${voiceOpts}</select>
+                      </div>
+                      <div>
+                        <label class="field-label">Utwór muzyczny</label>
+                        <select name="musicUrl" class="input" data-slide-music>${musicOpts}</select>
+                      </div>
+                    </div>
+                    <div class="checks-row">
+                      <label><input type="checkbox" name="voiceover" ${studioSlideVoiceover ? 'checked' : ''} /> Czytanie napisów (lektor)</label>
+                      <label><input type="checkbox" name="musicEnabled" ${studioSlideMusicEnabled ? 'checked' : ''} /> Muzyka w tle</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Generuj pokaz slajdów</button>
                   </form>
                 `}
               </div>
@@ -217,7 +269,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
             <div class="card studio-preview-col" style="background:var(--surface-2);">
               <div class="row-between">
-                <strong>PodglÄd na Å¼ywo</strong>
+                <strong>Podgląd na żywo</strong>
                 <div class="segmented">
                   <button type="button" class="seg-btn ${!isFeed ? 'is-active' : ''}" data-ratio="9:16">9:16</button>
                   <button type="button" class="seg-btn ${isFeed ? 'is-active' : ''}" data-ratio="4:5">4:5</button>
@@ -242,15 +294,15 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
               <div class="card">
                 <div class="row-between">
-                  <strong>Pozycja tekstu (3Ã3)</strong>
+                  <strong>Pozycja tekstu (3×3)</strong>
                   <div class="segmented">
                     ${[['title', 'T'], ['price', 'C'], ['cta', 'CTA']].map(([k, l]) => `<button type="button" class="seg-btn ${studioGridSlot === k ? 'is-active' : ''}" data-grid-slot="${k}">${l}</button>`).join('')}
                   </div>
                 </div>
                 <div data-studio-grid>${gridWidget.html}</div>
                 <div class="muted small-meta">
-                  T: r${layout.title.row + 1}c${layout.title.col + 1} Â·
-                  C: r${layout.price.row + 1}c${layout.price.col + 1} Â·
+                  T: r${layout.title.row + 1}c${layout.title.col + 1} ·
+                  C: r${layout.price.row + 1}c${layout.price.col + 1} ·
                   CTA: r${layout.cta.row + 1}c${layout.cta.col + 1}
                 </div>
               </div>
@@ -258,13 +310,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           </div>
         ` : ''}
 
-        ${renderHistoryList(sessions, handlers, 'Brak wideo i pokazÃ³w slajdÃ³w w historii. Kliknij â+ UtwÃ³rz treÅÄâ, aby dodaÄ pierwszy materiaÅ.')}
+        ${renderHistoryList(sessions, handlers, 'Brak wideo i pokazów slajdów w historii. Kliknij „+ Utwórz treść”, aby dodać pierwszy materiał.')}
       </div>
     `;
 
     container.querySelector('[data-toggle-create]')?.addEventListener('click', () => {
       createExpanded = !createExpanded;
-      if (!createExpanded) revokeMediaUrls();
+      if (!createExpanded) clearStoredFiles();
       handlers.rerender();
     });
 
@@ -288,8 +340,8 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       const pvCaption = container.querySelector('[data-pv-caption]');
       const pvTags = container.querySelector('[data-pv-tags]');
       const slides = studioSlideTexts.split(',').map((s) => s.trim()).filter(Boolean);
-      const slideHint = studioMode === 'slideshow' && slides.length ? ` Â· ${slides[0]}` : '';
-      if (pvTitle) pvTitle.textContent = (studioTitle || 'NagÅÃ³wek') + slideHint;
+      const slideHint = studioMode === 'slideshow' && slides.length ? ` · ${slides[0]}` : '';
+      if (pvTitle) pvTitle.textContent = (studioTitle || 'Nagłówek') + slideHint;
       if (pvCaption) pvCaption.textContent = studioTitle || 'Opis posta';
       if (pvPrice) {
         pvPrice.textContent = studioPrice;
@@ -338,17 +390,40 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       syncLivePreview();
     });
 
+    container.querySelector('[data-slide-music]')?.addEventListener('change', (e) => {
+      studioSlideMusicUrl = e.target.value;
+    });
+
+    container.querySelector('[data-slideshow-form] [name="voiceover"]')?.addEventListener('change', (e) => {
+      studioSlideVoiceover = Boolean(e.target.checked);
+    });
+    container.querySelector('[data-slideshow-form] [name="musicEnabled"]')?.addEventListener('change', (e) => {
+      studioSlideMusicEnabled = Boolean(e.target.checked);
+    });
+
     container.querySelector('[data-video-file]')?.addEventListener('change', (e) => {
-      revokeMediaUrls();
       const f = e.target.files?.[0];
-      if (f) studioMediaUrls = [URL.createObjectURL(f)];
+      if (f) {
+        revokeMediaUrls();
+        studioVideoFile = f;
+        studioMediaUrls = [URL.createObjectURL(f)];
+      }
+      handlers.rerender();
+    });
+
+    container.querySelector('[data-end-slide-file]')?.addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      if (f) studioEndSlideFile = f;
       handlers.rerender();
     });
 
     container.querySelector('[data-photos-file]')?.addEventListener('change', (e) => {
-      revokeMediaUrls();
       const files = Array.from(e.target.files || []);
-      studioMediaUrls = files.map((f) => URL.createObjectURL(f));
+      if (files.length) {
+        revokeMediaUrls();
+        studioPhotoFiles = files;
+        studioMediaUrls = files.map((f) => URL.createObjectURL(f));
+      }
       handlers.rerender();
     });
 
@@ -378,18 +453,33 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
     container.querySelector('[data-video-form]')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      fd.set('title', studioTitle || 'Wideo');
+      const videoFile = studioVideoFile || e.target.querySelector('[name="video"]')?.files?.[0];
+      if (!videoFile) {
+        handlers.notify('Wybierz plik wideo przed uruchomieniem.');
+        return;
+      }
+
+      const fd = new FormData();
+      fd.append('video', videoFile);
+      const endSlide = studioEndSlideFile || e.target.querySelector('[name="endSlide"]')?.files?.[0];
+      if (endSlide) fd.append('endSlide', endSlide);
+
+      const musicEnabled = Boolean(e.target.querySelector('[name="musicEnabled"]')?.checked);
+      fd.set('title', studioTitle || videoFile.name || 'Wideo');
       fd.set('keywords', studioKeywords);
       fd.set('price', studioPrice);
       fd.set('endSlideText', studioCta);
+      fd.set('voicePreset', e.target.querySelector('[name="voicePreset"]')?.value || state.drafts.voicePreset || 'pl_female');
+      fd.set('endSlideSec', e.target.querySelector('[name="endSlideSec"]')?.value || '4');
       fd.set('subtitles', String(Boolean(e.target.querySelector('[name="subtitles"]')?.checked)));
       fd.set('voiceover', String(Boolean(e.target.querySelector('[name="voiceover"]')?.checked)));
+      fd.set('musicEnabled', String(musicEnabled));
       fd.set('suggestedTags', JSON.stringify(studioTags));
-      fd.set('musicUrl', state.drafts.musicUrl || DEFAULT_MUSIC[0].url);
+      fd.set('musicUrl', musicEnabled ? (state.drafts.musicUrl || DEFAULT_MUSIC[0].url) : '');
       fd.set('endSlideLayout', JSON.stringify(normalizeLayout(state.drafts.endSlideLayout)));
+
       const s = await api.createVideoSession(fd);
-      revokeMediaUrls();
+      clearStoredFiles();
       createExpanded = false;
       handlers.notify(`Uruchomiono: ${s.headline || s.title}`);
       handlers.openTab('departments');
@@ -397,19 +487,40 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
     container.querySelector('[data-slideshow-form]')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target);
-      const [w, h] = String(fd.get('size') || '1080x1350').split('x');
-      fd.set('title', studioTitle || 'Pokaz slajdÃ³w');
+      const photos = studioPhotoFiles.length
+        ? studioPhotoFiles
+        : Array.from(e.target.querySelector('[name="photos"]')?.files || []);
+      if (!photos.length) {
+        handlers.notify('Wybierz zdjęcia do pokazu slajdów.');
+        return;
+      }
+
+      const fd = new FormData();
+      photos.forEach((f) => fd.append('photos', f));
+
+      const [w, h] = String(e.target.querySelector('[name="size"]')?.value || '1080x1350').split('x');
+      const voiceoverChecked = Boolean(e.target.querySelector('[name="voiceover"]')?.checked);
+      const musicEnabled = Boolean(e.target.querySelector('[name="musicEnabled"]')?.checked);
+      const chosenMusic = e.target.querySelector('[name="musicUrl"]')?.value || studioSlideMusicUrl || state.drafts.musicUrl || DEFAULT_MUSIC[0].url;
+
+      fd.set('title', studioTitle || 'Pokaz slajdów');
       fd.set('keywords', studioKeywords);
       fd.set('price', studioPrice);
       fd.set('endSlideText', studioCta);
       fd.set('width', w);
       fd.set('height', h);
-      const texts = String(fd.get('slideTextsJson') || '').split(',').map((s) => s.trim()).filter(Boolean);
+      fd.set('voicePreset', e.target.querySelector('[name="voicePreset"]')?.value || state.drafts.voicePreset || 'pl_female');
+      fd.set('voiceover', String(voiceoverChecked));
+      fd.set('musicEnabled', String(musicEnabled));
+      fd.set('musicUrl', musicEnabled ? chosenMusic : '');
+
+      const rawTexts = String(e.target.querySelector('[name="slideTextsJson"]')?.value ?? studioSlideTexts ?? '');
+      const texts = rawTexts.split(',').map((s) => s.trim()).filter(Boolean);
       fd.set('slideTexts', JSON.stringify(texts));
       fd.set('suggestedTags', JSON.stringify(studioTags));
+
       const s = await api.createSlideshowSession(fd);
-      revokeMediaUrls();
+      clearStoredFiles();
       createExpanded = false;
       handlers.notify(`Uruchomiono pokaz: ${s.headline || s.title}`);
       handlers.openTab('departments');
@@ -422,13 +533,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     container.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 style="margin:0;">Marketing â zaakceptowane wideo</h2>
+          <h2 style="margin:0;">Marketing — zaakceptowane wideo</h2>
           <span class="badge">${approved.length}</span>
         </div>
         <div class="ready-list">
           ${approved.length ? approved.map((s) => {
             const st = getEffectiveStatus(s);
-            const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opÃ³Åºnienia';
+            const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opóźnienia';
             return `
               <div class="ready-item">
                 <div class="row-between">
@@ -443,12 +554,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                   <div><span class="field-label">Feed (4:5)</span>${getFeedUrl(s) ? `<video controls playsinline class="session-video" src="${escapeHtml(getFeedUrl(s))}"></video>` : ''}</div>
                 </div>
                 <div class="btn-row">
-                  <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">PodglÄd w telefonie</button>
+                  <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">Podgląd w telefonie</button>
                   ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj teraz</button>` : ''}
                 </div>
               </div>
             `;
-          }).join('') : '<div class="muted small-meta">Brak zatwierdzonych materiaÅÃ³w.</div>'}
+          }).join('') : '<div class="muted small-meta">Brak zatwierdzonych materiałów.</div>'}
         </div>
       </div>
     `;
@@ -465,22 +576,22 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     container.innerHTML = `
       <div class="card">
         <div class="card-head">
-          <h2 style="margin:0;">Analiza â metryki Meta API</h2>
-          <button type="button" class="btn btn-sm" data-refresh-meta>OdÅwieÅ¼ teraz</button>
+          <h2 style="margin:0;">Analiza — metryki Meta API</h2>
+          <button type="button" class="btn btn-sm" data-refresh-meta>Odśwież teraz</button>
         </div>
         <div class="ready-list">
           ${published.length ? published.map((s) => `
             <div class="task-row">
               <div class="task-main">
                 <strong>${escapeHtml(s.headline || s.title)}</strong>
-                <span class="muted small-meta">Opublikowano: ${escapeHtml((s.publishedAt || '').slice(0, 16).replace('T', ' ') || 'â')}</span>
+                <span class="muted small-meta">Opublikowano: ${escapeHtml((s.publishedAt || '').slice(0, 16).replace('T', ' ') || '—')}</span>
               </div>
               <div style="display:flex;gap:12px;">
-                <span class="badge">ð ${Number(s.metrics?.views) || 0}</span>
-                <span class="badge">â¤ï¸ ${Number(s.metrics?.likes) || 0}</span>
+                <span class="badge">👁️ ${Number(s.metrics?.views) || 0}</span>
+                <span class="badge">❤️ ${Number(s.metrics?.likes) || 0}</span>
               </div>
             </div>
-          `).join('') : '<div class="muted small-meta">Brak opublikowanych wideo. Metryki pojawiÄ siÄ po publikacji w Meta.</div>'}
+          `).join('') : '<div class="muted small-meta">Brak opublikowanych wideo. Metryki pojawią się po publikacji w Meta.</div>'}
         </div>
       </div>
     `;
@@ -490,8 +601,8 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   container.innerHTML = `
     <div class="card">
-      <h2 style="margin:0;">KsiÄgowoÅÄ</h2>
-      <p class="muted">${escapeHtml(state.db.departmentReports?.accounting?.summary || 'Brak aktywnych raportÃ³w ksiÄgowych.')}</p>
+      <h2 style="margin:0;">Księgowość</h2>
+      <p class="muted">${escapeHtml(state.db.departmentReports?.accounting?.summary || 'Brak aktywnych raportów księgowych.')}</p>
     </div>
   `;
 }
