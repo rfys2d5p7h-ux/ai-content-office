@@ -541,21 +541,16 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             const st = getEffectiveStatus(s);
             const scheduleText = s.publishAt ? `Publikacja: ${escapeHtml(s.publishAt.replace('T', ' '))}` : 'Bez opóźnienia';
             return `
-              <div class="ready-item">
-                <div class="row-between">
-                  <div>
+              <div class="ready-item" style="cursor:pointer;" data-open-marketing-preview="${escapeHtml(s.id)}">
+                <div class="row-between" style="gap:10px;">
+                  <div style="min-width:0;">
                     <strong>${escapeHtml(s.headline || s.title)}</strong>
-                    <div class="muted small-meta">${escapeHtml(getStatusLabel(st))}</div>
+                    <div class="muted small-meta">${scheduleText}</div>
                   </div>
-                  <span class="badge">${scheduleText}</span>
-                </div>
-                <div class="form-row-2">
-                  <div><span class="field-label">Stories (9:16)</span>${getStoriesUrl(s) ? `<video controls playsinline class="session-video" src="${escapeHtml(getStoriesUrl(s))}"></video>` : ''}</div>
-                  <div><span class="field-label">Feed (4:5)</span>${getFeedUrl(s) ? `<video controls playsinline class="session-video" src="${escapeHtml(getFeedUrl(s))}"></video>` : ''}</div>
-                </div>
-                <div class="btn-row">
-                  <button type="button" class="btn btn-sm" data-preview-session="${escapeHtml(s.id)}">Podgląd w telefonie</button>
-                  ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj teraz</button>` : ''}
+                  <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+                    <span class="status-pill status-${escapeHtml(st)}">${escapeHtml(getStatusLabel(st))}</span>
+                    ${st === 'approved_unpublished' ? `<button type="button" class="btn btn-primary btn-sm" data-publish-session="${escapeHtml(s.id)}">Opublikuj teraz</button>` : ''}
+                  </div>
                 </div>
               </div>
             `;
@@ -563,11 +558,16 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         </div>
       </div>
     `;
-    container.querySelectorAll('[data-preview-session]').forEach((b) => {
-      const s = sessions.find((x) => x.id === b.dataset.previewSession);
-      b.addEventListener('click', () => s && handlers.openPreview(s));
+    container.querySelectorAll('[data-open-marketing-preview]').forEach((card) => {
+      const s = sessions.find((x) => x.id === card.dataset.openMarketingPreview);
+      card.addEventListener('click', () => s && handlers.openPreview(s));
     });
-    container.querySelectorAll('[data-publish-session]').forEach((b) => b.addEventListener('click', () => handlers.publishSession(b.dataset.publishSession)));
+    container.querySelectorAll('[data-publish-session]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handlers.publishSession(b.dataset.publishSession);
+      });
+    });
     return;
   }
 
