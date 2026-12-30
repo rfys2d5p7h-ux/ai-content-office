@@ -14,12 +14,16 @@ module.exports = async function run(ctx) {
     durationSec = 12,
     musicEnabled = true,
     musicUrl
-  } = ctx.task.payload;
+  } = ctx.task?.payload || {};
+
+  if (!Array.isArray(photos) || !photos.length) {
+    throw new Error('Brak zdjęć do pokazu slajdów');
+  }
 
   const w = Math.max(320, Math.min(1920, (Number(width) || 1080) & ~1));
   const h = Math.max(320, Math.min(1920, (Number(height) || 1350) & ~1));
   const totalSec = Math.max(4, Math.min(60, Number(durationSec) || 12));
-  const count = Math.max(1, photos.length);
+  const count = photos.length;
   const perSlide = Math.max(1.5, totalSec / count);
 
   const allowedTransitions = ['fade', 'slideleft', 'wipeleft', 'circleopen'];
@@ -60,6 +64,7 @@ module.exports = async function run(ctx) {
 
   const inputs = [];
   const filters = [];
+  const tempFiles = [];
   const fadeDur = Math.min(0.4, Math.max(0.15, perSlide * 0.2));
 
   slides.forEach((s, idx) => {
@@ -68,6 +73,7 @@ module.exports = async function run(ctx) {
 
     const txtPath = ctx.tools.path.join(ctx.tools.outputsDir, `slide-${stamp}-${idx}.txt`);
     ctx.tools.fs.writeFileSync(txtPath, String(s.text || '').slice(0, 140), 'utf8');
+    tempFiles.push(txtPath);
 
     const chain = [
       `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease`,
@@ -102,7 +108,10 @@ module.exports = async function run(ctx) {
         candidateVoice,
         voicePreset
       );
-      if (ctx.tools.fs.existsSync(candidateVoice)) voicePath = candidateVoice;
+      if (ctx.tools.fs.existsSync(candidateVoice)) {
+        voicePath = candidateVoice;
+        tempFiles.push(candidateVoice);
+      }
     } catch {}
   }
 
@@ -139,14 +148,20 @@ module.exports = async function run(ctx) {
   if (audioMap) args.push('-map', audioMap, '-c:a', 'aac', '-shortest');
   args.push('-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', mp4Path);
 
-  await ctx.tools.execFFmpeg(args);
-  ctx.progress(75);
+  try {
+    await ctx.tools.execFFmpeg(args);
+    ctx.progress(75);
 
-  await ctx.tools.execFFmpeg([
-    '-y', '-i', mp4Path,
-    '-vf', 'fps=10,scale=600:600:force_original_aspect_ratio=decrease,pad=600:600:(ow-iw)/2:(oh-ih)/2:black',
-    gifPath
-  ]);
+    await ctx.tools.execFFmpeg([
+      '-y', '-i', mp4Path,
+      '-vf', 'fps=10,scale=600:600:force_original_aspect_ratio=decrease,pad=600:600:(ow-iw)/2:(oh-ih)/2:black',
+      gifPath
+    ]);
+  } finally {
+    tempFiles.forEach((f) => {
+      try { ctx.tools.fs.unlinkSync(f); } catch {}
+    });
+  }
 
   ctx.progress(100);
   return {
