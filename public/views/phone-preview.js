@@ -73,19 +73,19 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal>â</button>
       </div>
-      <div style="display:flex;justify-content:center;align-items:center;gap:12px;">
+      <div style="display:flex;justify-content:center;align-items:center;gap:10px;">
         <button type="button" class="btn btn-sm" data-slide-prev>â</button>
-        <div data-phone-swipe style="width:min(320px,100%);border:4px solid #2b2748;border-radius:30px;background:#0a0912;overflow:hidden;">
-          <div style="display:flex;justify-content:space-between;padding:8px 16px;font-size:11px;color:#d6d3eb;">
-            <span>9:41</span><span><strong>Instagram</strong></span><span>5G 100%</span>
+        <div class="phone-frame" data-phone-swipe>
+          <div style="display:flex;justify-content:space-between;padding:6px 14px;font-size:11px;color:#d6d3eb;">
+            <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
           </div>
-          <div style="position:relative;aspect-ratio:${isFeed ? '4/5' : '9/16'};background:#000;overflow:hidden;">
+          <div class="phone-screen-modal" style="position:relative;aspect-ratio:${isFeed ? '4/5' : '9/16'};background:#000;overflow:hidden;">
             ${videoUrl ? `<video src="${escapeHtml(videoUrl)}" controls playsinline style="width:100%;height:100%;object-fit:cover;"></video>` : ''}
-            <div style="position:absolute;max-width:84%;padding:4px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fff;font-weight:700;font-size:13px;pointer-events:none;${posStyle(d.endSlideLayout.title)}">${escapeHtml(d.headline)}</div>
-            ${d.price ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fcd34d;font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.price)}">${escapeHtml(d.price)}</div>` : ''}
-            ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#a78bfa;font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
+            <div style="position:absolute;max-width:84%;padding:4px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fff;font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.title)}">${escapeHtml(d.headline)}</div>
+            ${d.price ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#fcd34d;font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.price)}">${escapeHtml(d.price)}</div>` : ''}
+            ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:#a78bfa;font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
           </div>
-          <div style="padding:10px 12px;display:grid;gap:6px;font-size:12px;">
+          <div style="padding:8px 12px;display:grid;gap:4px;font-size:12px;">
             <div style="display:flex;justify-content:space-between;"><span>â¡  ð¬  â</span><span class="muted">${isFeed ? 'Feed / FB' : 'Stories / Reels'}</span></div>
             <div>${escapeHtml(d.caption || d.headline)}</div>
             <div class="muted">${escapeHtml(d.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
