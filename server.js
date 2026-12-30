@@ -38,20 +38,20 @@ const DEFAULT_END_LAYOUT = {
 
 const DEFAULT_DB = {
   departments: [
-    { id: 'content', name: 'Tworzenie treÅci', color: '#7c3aed' },
+    { id: 'content', name: 'Tworzenie treści', color: '#7c3aed' },
     { id: 'marketing', name: 'Marketing', color: '#10b981' },
     { id: 'analytics', name: 'Analiza', color: '#3b82f6' },
-    { id: 'accounting', name: 'KsiÄgowoÅÄ', color: '#f59e0b' }
+    { id: 'accounting', name: 'Księgowość', color: '#f59e0b' }
   ],
   workers: [
-    { id: 'w-copy', name: 'Tworzenie treÅci â¢ Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-video', name: 'Tworzenie treÅci â¢ Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-slide', name: 'Tworzenie treÅci â¢ Pokaz slajdÃ³w', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-content-ana', name: 'Tworzenie treÅci â¢ Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie dziaÅu', lastReport: null },
-    { id: 'w-mkt', name: 'Marketing â¢ Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-ana', name: 'Analiza â¢ Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-acc', name: 'KsiÄgowoÅÄ â¢ Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-custom', name: 'Zadania wÅasne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania wÅasne', lastReport: null }
+    { id: 'w-copy', name: 'Tworzenie treści • Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-video', name: 'Tworzenie treści • Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-slide', name: 'Tworzenie treści • Pokaz slajdów', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-content-ana', name: 'Tworzenie treści • Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
+    { id: 'w-mkt', name: 'Marketing • Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-ana', name: 'Analiza • Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-acc', name: 'Księgowość • Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-custom', name: 'Zadania własne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
   ],
   integrations: {
     googleAds: { connected: false, accountId: '', updatedAt: null },
@@ -63,7 +63,6 @@ const DEFAULT_DB = {
   departmentReports: { content: null, marketing: null, analytics: null, accounting: null }
 };
 
-// Ð¡ÐµÐºÑÐµÑÑ ÑÑÐ°Ð½Ð¸Ð¼ ÑÐ¾Ð»ÑÐºÐ¾ Ð² Ð¿Ð°Ð¼ÑÑÐ¸ Ð¿ÑÐ¾ÑÐµÑÑÐ°, Ð½Ðµ Ð¿Ð¸ÑÐµÐ¼ Ð² db.json Ð¸ Ð½Ðµ ÑÐ»ÑÐ¼ Ð¿Ð¾ WS
 const integrationSecrets = { googleAds: '', meta: '' };
 
 function loadDb() {
@@ -89,7 +88,6 @@ function loadDb() {
 let db = loadDb();
 ensureDefaultMusic().catch(() => {});
 
-// ÐÑÐ»Ð¾Ð¶ÐµÐ½Ð½Ð°Ñ Ð°ÑÐ¾Ð¼Ð°ÑÐ½Ð°Ñ Ð·Ð°Ð¿Ð¸ÑÑ db.json Ð²Ð¼ÐµÑÑÐ¾ ÑÐ¸Ð½ÑÑÐ¾Ð½Ð½Ð¾Ð³Ð¾ writeFileSync Ð½Ð° ÐºÐ°Ð¶Ð´ÑÐ¹ broadcast
 let persistTimer = null;
 let writing = false;
 let writePending = false;
@@ -124,9 +122,9 @@ const wss = new WebSocket.Server({ server });
 
 function broadcast() {
   schedulePersist();
-  const msg = JSON.stringify({ type: 'state', data: db });
+  const payload = JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } });
   wss.clients.forEach((c) => {
-    if (c.readyState === WebSocket.OPEN) c.send(msg);
+    if (c.readyState === WebSocket.OPEN) c.send(payload);
   });
 }
 
@@ -140,7 +138,7 @@ function pushError(source, message, details = '') {
     id: uuidv4(),
     at: new Date().toISOString(),
     source,
-    message: String(message || 'Nieznany bÅÄd'),
+    message: String(message || 'Nieznany błąd'),
     details: String(details || '').slice(0, 2000)
   });
   db.errorLogs = db.errorLogs.slice(0, 80);
@@ -164,20 +162,20 @@ function localKeywordFallback(q) {
   const base = String(q || 'produkt').trim();
   return [
     base, `${base} cena`, `${base} opinie`, `${base} promocja`, `${base} warszawa`,
-    `${base} polska`, `${base} nowoÅÄ`, `${base} sklep`, `${base} recenzja`, `${base} test`,
-    `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupiÄ ${base}`
+    `${base} polska`, `${base} nowość`, `${base} sklep`, `${base} recenzja`, `${base} test`,
+    `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupić ${base}`
   ];
 }
 
 async function runWorker(worker, payload = {}) {
   const dept = db.departments.find((d) => d.id === worker.departmentId);
-  const deptName = dept?.name || 'DziaÅ';
+  const deptName = dept?.name || 'Dział';
   const taskTitle = payload.headline || payload.title || 'Zadanie';
 
   worker.status = 'working';
   worker.progress = 15;
   worker.lastLog = taskTitle;
-  pushActivity(deptName, `${deptName}: przetwarzanie Â«${taskTitle}Â»`);
+  pushActivity(deptName, `${deptName}: przetwarzanie «${taskTitle}»`);
   broadcast();
 
   const ctx = {
@@ -192,7 +190,7 @@ async function runWorker(worker, payload = {}) {
     if (!fs.existsSync(scriptPath)) {
       worker.status = 'idle';
       worker.progress = 100;
-      worker.lastLog = 'PominiÄto (brak skryptu workera)';
+      worker.lastLog = 'Pominięto (brak skryptu workera)';
       broadcast();
       return {};
     }
@@ -213,7 +211,7 @@ async function runWorker(worker, payload = {}) {
     worker.status = 'error';
     worker.lastLog = e.message;
     pushError(deptName, e.message, e.stack || '');
-    pushActivity(deptName, `${deptName} â bÅÄd: ${e.message}`);
+    pushActivity(deptName, `${deptName} — błąd: ${e.message}`);
     broadcast();
     throw e;
   }
@@ -236,10 +234,9 @@ async function refreshContentAnalytics() {
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
-app.get('/api/state', (_, res) => res.json(db));
+app.get('/api/state', (_, res) => res.json({ ...db, musicOptions: getMusicOptions() }));
 app.get('/api/voices', (_, res) => res.json(VOICE_PRESETS));
 
-// ÐÐ²ÑÐ¾Ð¿Ð¾Ð´Ð±Ð¾Ñ ÐºÐ»ÑÑÐµÐ²ÑÑ ÑÐ»Ð¾Ð² Ð¿Ð¾ Ð·Ð°Ð³Ð¾Ð»Ð¾Ð²ÐºÑ (Ð±ÐµÑÐ¿Ð»Ð°ÑÐ½ÑÐ¹ Google Suggest + fallback)
 app.get('/api/keywords/suggest', async (req, res) => {
   const q = String(req.query?.q || '').trim();
   if (!q) return res.json({ primary: [], extra: [] });
@@ -254,7 +251,6 @@ app.get('/api/keywords/suggest', async (req, res) => {
   res.json({ primary: merged.slice(0, 6), extra: merged.slice(6, 16) });
 });
 
-// ÐÐ±Ð½Ð¾Ð²Ð»ÐµÐ½Ð¸Ðµ Ð¼ÐµÑÑÐ¸Ðº Meta API Ð¿ÑÐ¸ Ð²ÑÐ¾Ð´Ðµ Ð² Analiza
 app.post('/api/analytics/refresh', async (_, res) => {
   const meta = db.integrations.meta || {};
   const token = integrationSecrets.meta || process.env.META_ACCESS_TOKEN || '';
@@ -282,7 +278,7 @@ app.post('/api/analytics/refresh', async (_, res) => {
       };
     }
   }
-  pushActivity('Analiza', `OdÅwieÅ¼ono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
+  pushActivity('Analiza', `Odświeżono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
   await refreshContentAnalytics();
   broadcast();
   res.json({ ok: true, updated, totalPublished: published.length, sessions: db.sessions });
@@ -300,7 +296,7 @@ app.post('/api/integrations/:provider/connect', (req, res) => {
   }
   integrationSecrets[provider] = apiKey;
   db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `PoÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
+  pushActivity('Marketing', `Połączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -310,7 +306,7 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
   if (!['googleAds', 'meta'].includes(provider)) return res.status(400).json({ error: 'Nieznany dostawca' });
   integrationSecrets[provider] = '';
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `RozÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
+  pushActivity('Marketing', `Rozłączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -319,7 +315,7 @@ app.post('/api/tts', async (req, res) => {
   try {
     const file = `tts-${Date.now()}.wav`;
     const full = path.join(dirs.outputsDir, file);
-    await synthesizeSpeech(req.body?.text || 'PodglÄd lektora', full, req.body?.voice || 'pl_female');
+    await synthesizeSpeech(req.body?.text || 'Podgląd lektora', full, req.body?.voice || 'pl_female');
     res.json({ url: `/outputs/${file}` });
   } catch (e) {
     pushError('TTS', e.message, e.stack || '');
@@ -337,6 +333,7 @@ app.post(
     const endSlideFile = req.files?.endSlide?.[0] || null;
     const videoUrl = `/uploads/${videoFile.filename}`;
     const musicOptions = getMusicOptions();
+    const musicEnabled = req.body.musicEnabled !== 'false';
 
     let endSlideLayout = structuredClone(DEFAULT_END_LAYOUT);
     try { if (req.body.endSlideLayout) endSlideLayout = JSON.parse(req.body.endSlideLayout); } catch {}
@@ -361,7 +358,8 @@ app.post(
       textBgColor: req.body.textBgColor || 'rgba(0,0,0,0.62)',
       endSlideLayout,
       musicOptions,
-      musicUrl: req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic(),
+      musicEnabled,
+      musicUrl: musicEnabled ? (req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic()) : null,
       variants: { shortsUrl: videoUrl, reelsUrl: videoUrl },
       subtitles: req.body.subtitles === 'true',
       voiceover: req.body.voiceover === 'true',
@@ -372,7 +370,7 @@ app.post(
     };
 
     db.sessions.unshift(session);
-    pushActivity('Tworzenie treÅci', `Uruchomiono wideo Â«${session.headline}Â»`);
+    pushActivity('Tworzenie treści', `Uruchomiono wideo «${session.headline}»`);
     broadcast();
     res.json(session);
 
@@ -392,9 +390,10 @@ app.post(
 
 app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res) => {
   const files = req.files || [];
-  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjÄcia' });
+  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjęcia' });
   const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
   const musicOptions = getMusicOptions();
+  const musicEnabled = req.body.musicEnabled !== 'false';
 
   let slideTexts = [];
   let suggestedTags = [];
@@ -405,8 +404,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     id: uuidv4(),
     departmentId: 'content',
     mode: 'slideshow',
-    title: req.body.title || 'Pokaz slajdÃ³w',
-    headline: req.body.title || 'Pokaz slajdÃ³w',
+    title: req.body.title || 'Pokaz slajdów',
+    headline: req.body.title || 'Pokaz slajdów',
     keywords: req.body.keywords || '',
     suggestedTags,
     slideTexts,
@@ -421,14 +420,15 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     transition: req.body.transition || 'fade',
     photos,
     musicOptions,
-    musicUrl: req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic(),
+    musicEnabled,
+    musicUrl: musicEnabled ? (req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic()) : null,
     metrics: { views: 0, likes: 0 },
     status: 'processing',
     createdAt: new Date().toISOString()
   };
 
   db.sessions.unshift(session);
-  pushActivity('Tworzenie treÅci', `Uruchomiono pokaz slajdÃ³w Â«${session.headline}Â»`);
+  pushActivity('Tworzenie treści', `Uruchomiono pokaz slajdów «${session.headline}»`);
   broadcast();
   res.json(session);
 
@@ -454,7 +454,6 @@ app.post('/api/sessions/:id/metrics', async (req, res) => {
   res.json(s);
 });
 
-// Ð Ð°Ð·Ð´ÐµÐ»ÐµÐ½Ð¸Ðµ decision: 'rework' | 'approve' (approved_unpublished) | 'publish' (published)
 app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
@@ -462,7 +461,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   const {
     decision = 'approve',
     headline, headlineOptions, caption, keywords, suggestedTags,
-    slideTexts, transition, voicePreset, musicUrl, price,
+    slideTexts, transition, voicePreset, musicEnabled, musicUrl, price,
     endSlideSec, endSlideText, endSlideLayout, textBgColor, publishAt
   } = req.body || {};
 
@@ -474,7 +473,8 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
   if (typeof transition === 'string') session.transition = transition;
   if (typeof voicePreset === 'string') session.voicePreset = voicePreset;
-  if (typeof musicUrl === 'string') session.musicUrl = musicUrl;
+  if (typeof musicEnabled === 'boolean') session.musicEnabled = musicEnabled;
+  if (typeof musicUrl === 'string') session.musicUrl = musicUrl || null;
   if (typeof price === 'string') session.price = price;
   if (endSlideSec !== undefined) session.endSlideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
   if (typeof endSlideText === 'string') session.endSlideText = endSlideText;
@@ -485,7 +485,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (decision === 'rework') {
     session.status = 'rework';
     session.approvedForPublish = false;
-    pushActivity('Akceptacje', `Sesja Â«${session.headline}Â» odesÅana do poprawy`);
+    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
     broadcast();
     return res.json(session);
   }
@@ -493,7 +493,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (decision === 'approve') {
     session.status = 'compiling';
     session.approvedForPublish = true;
-    pushActivity('Akceptacje', `Zatwierdzono Â«${session.headline}Â» (do publikacji w Marketingu)`);
+    pushActivity('Akceptacje', `Zatwierdzono «${session.headline}» (do publikacji w Marketingu)`);
     broadcast();
     res.json(session);
 
@@ -514,9 +514,8 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     return;
   }
 
-  // decision === 'publish'
   session.status = 'compiling';
-  pushActivity('Marketing', `Publikacja Â«${session.headline}Â»`);
+  pushActivity('Marketing', `Publikacja «${session.headline}»`);
   broadcast();
   res.json(session);
 
@@ -547,6 +546,6 @@ app.post('/api/tasks/custom', async (req, res) => {
   await runWorker(worker, { title: req.body?.title || 'Zadanie', note: req.body?.note || '' }).catch(() => {});
 });
 
-wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: db })));
+wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } })));
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, '0.0.0.0', () => console.log(`StudioPro AI Office ready on port ${PORT}`));
