@@ -1,8 +1,9 @@
 module.exports = async function run(ctx) {
+  const payload = ctx.task?.payload || {};
   ctx.log('Выполняю произвольную задачу...');
   ctx.progress(100);
   return {
-    summary: `Задача «${ctx.task.title}» выполнена`,
-    echo: ctx.task.payload.note || ctx.task.payload
+    summary: `Задача «${ctx.task?.title || 'Zadanie'}» выполнена`,
+    echo: payload.note || payload
   };
 };
