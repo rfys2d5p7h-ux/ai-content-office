@@ -42,10 +42,15 @@ function createMediaService(rootDir) {
 
   function execCmd(cmd, args) {
     return new Promise((resolve, reject) => {
-      execFile(cmd, args, (err, stdout, stderr) => {
-        if (err) reject(new Error(stderr || err.message));
-        else resolve(stdout);
-      });
+      execFile(
+        cmd,
+        args,
+        { maxBuffer: 10 * 1024 * 1024 },
+        (err, stdout, stderr) => {
+          if (err) reject(new Error(stderr || err.message));
+          else resolve(stdout);
+        }
+      );
     });
   }
 
@@ -62,7 +67,7 @@ function createMediaService(rootDir) {
 
     for (const track of FREE_MUSIC_TRACKS) {
       const out = path.join(dirs.musicDir, track.file);
-      if (fs.existsSync(out)) continue;
+      if (fs.existsSync(out) && fs.statSync(out).size > 0) continue;
       await execCmd('ffmpeg', [
         '-y',
         '-f',
@@ -155,9 +160,11 @@ function createMediaService(rootDir) {
       fs,
       path,
       root: dirs.root,
+      musicDir: dirs.musicDir,
       uploadsDir: dirs.uploadsDir,
       outputsDir: dirs.outputsDir,
       execFFmpeg: (args) => execCmd('ffmpeg', args),
+      execFFprobe: (args) => execCmd('ffprobe', args),
       synthesizeSpeech
     }
   };
