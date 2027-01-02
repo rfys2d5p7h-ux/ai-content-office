@@ -10,6 +10,9 @@ import {
 } from '../core/ui-core.js';
 
 let activeVideoObjectUrl = null;
+let pendingVideoFile = null;
+let pendingEndSlideFile = null;
+let activeLayoutSlot = 'title';
 
 function setLiveVideoPreviewUrl(videoEl, file) {
   if (activeVideoObjectUrl) {
@@ -266,8 +269,6 @@ function renderMarketingPanel(state) {
 }
 
 export function renderDepartmentsView(container, state, api, voices, handlers) {
-  setLiveVideoPreviewUrl(null, null);
-
   const deptId = state.selectedDepartmentId || 'content';
   const depts = Array.isArray(state.db?.departments) ? state.db.departments : [];
   const dept = depts.find((d) => d.id === deptId) || { id: deptId, name: deptId };
@@ -292,6 +293,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     endSlideSec: 4,
     publishAt: '',
     price: '',
+    voicePreset: 'pl_female',
+    musicUrl: '',
+    subtitles: false,
+    voiceover: false,
+    musicEnabled: true,
+    muteOriginalAudio: false,
     textColor: '#ffffff',
     textBgColor: '#111827'
   };
@@ -300,10 +307,43 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     : (typeof buildTags === 'function' ? buildTags({ title: initialDraft.title }, initialDraft) : []);
   const initialVolume = estimateSearchVolume(initialDraft.title || initialDraft.keywords);
 
+  const videoFormRef = () => container.querySelector('[data-video-form]');
+
+  const syncFormToDraft = () => {
+    const form = videoFormRef();
+    if (!form) return;
+    const rawTags = String(form.querySelector('[name="suggestedTags"]')?.value || '');
+    const patch = {
+      title: String(form.querySelector('[name="title"]')?.value || ''),
+      caption: String(form.querySelector('[name="caption"]')?.value || ''),
+      voiceoverText: String(form.querySelector('[name="voiceoverText"]')?.value || ''),
+      keywords: String(form.querySelector('[name="keywords"]')?.value || ''),
+      suggestedTags: parseTagsInput(rawTags),
+      price: String(form.querySelector('[name="price"]')?.value || ''),
+      voicePreset: String(form.querySelector('[name="voicePreset"]')?.value || 'pl_female'),
+      endSlideText: String(form.querySelector('[name="endSlideText"]')?.value || ''),
+      endSlideSec: Number(form.querySelector('[name="endSlideSec"]')?.value || 4),
+      publishAt: String(form.querySelector('[name="publishAt"]')?.value || ''),
+      textColor: String(form.querySelector('[name="textColor"]')?.value || '#ffffff'),
+      textBgColor: String(form.querySelector('[name="textBgColor"]')?.value || '#111827'),
+      subtitles: Boolean(form.querySelector('[name="subtitles"]')?.checked),
+      voiceover: Boolean(form.querySelector('[name="voiceover"]')?.checked),
+      musicEnabled: Boolean(form.querySelector('[name="musicEnabled"]')?.checked),
+      muteOriginalAudio: Boolean(form.querySelector('[name="muteOriginalAudio"]')?.checked),
+      musicUrl: String(form.querySelector('[name="musicUrl"]')?.value || '')
+    };
+    state.drafts = state.drafts || {};
+    state.drafts.studioPreview = { ...(state.drafts.studioPreview || {}), ...patch };
+    handlers.setStudioDraft?.(patch);
+  };
+
   const grid = renderGrid3x3(layout, (row, col) => {
-    handlers.setEndLayoutCell?.('title', row, col);
+    syncFormToDraft();
+    handlers.setEndLayoutCell?.(activeLayoutSlot, row, col);
     handlers.rerender?.();
   });
+
+  const activePos = layout[activeLayoutSlot] || { row: 0, col: 1 };
 
   container.innerHTML = `
     <section class="card">
@@ -331,8 +371,10 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <form data-video-form class="panel">
             <strong>Nowe wideo</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
-            <input type="file" name="video" accept="video/*" class="input" required />
+            <input type="file" name="video" accept="video/*" class="input" ${pendingVideoFile ? '' : 'required'} />
+            ${pendingVideoFile ? `<div class="muted small-meta" data-video-file-label>Wybrano plik: ${escapeHtml(pendingVideoFile.name)}</div>` : '<div class="muted small-meta hidden" data-video-file-label></div>'}
             <input type="file" name="endSlide" accept="image/*" class="input" />
+            ${pendingEndSlideFile ? `<div class="muted small-meta">Plansza końcowa: ${escapeHtml(pendingEndSlideFile.name)}</div>` : ''}
 
             <label class="field-label">Opis posta (caption)</label>
             <textarea name="caption" class="input" rows="2" placeholder="Opis do publikacji...">${escapeHtml(initialDraft.caption || '')}</textarea>
@@ -354,7 +396,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <div class="form-row-2">
               <input type="text" name="price" class="input" placeholder="Cena (np. 199 zł)" value="${escapeHtml(initialDraft.price)}" />
               <select name="voicePreset" class="input">
-                ${voiceEntries.map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v?.label || k)}</option>`).join('')}
+                ${voiceEntries.map(([k, v]) => `<option value="${escapeHtml(k)}" ${initialDraft.voicePreset === k ? 'selected' : ''}>${escapeHtml(v?.label || k)}</option>`).join('')}
               </select>
             </div>
 
@@ -383,13 +425,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
               </label>
             </div>
             <div class="checks-row">
-              <label><input type="checkbox" name="subtitles" /> Napisy</label>
-              <label><input type="checkbox" name="voiceover" /> Lektor</label>
-              <label><input type="checkbox" name="musicEnabled" checked /> Muzyka</label>
-              <label><input type="checkbox" name="muteOriginalAudio" /> Wycisz oryginał</label>
+              <label><input type="checkbox" name="subtitles" ${initialDraft.subtitles ? 'checked' : ''} /> Napisy</label>
+              <label><input type="checkbox" name="voiceover" ${initialDraft.voiceover ? 'checked' : ''} /> Lektor</label>
+              <label><input type="checkbox" name="musicEnabled" ${initialDraft.musicEnabled !== false ? 'checked' : ''} /> Muzyka</label>
+              <label><input type="checkbox" name="muteOriginalAudio" ${initialDraft.muteOriginalAudio ? 'checked' : ''} /> Wycisz oryginał</label>
             </div>
             <select name="musicUrl" class="input">
-              ${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}">${escapeHtml(m.label || m.url)}</option>`).join('')}
+              ${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${initialDraft.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label || m.url)}</option>`).join('')}
             </select>
             <button type="submit" class="btn btn-primary btn-sm">Uruchom wideo</button>
           </form>
@@ -436,7 +478,14 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           </div>
 
           <h4 style="margin:8px 0 0;">Siatka planszy końcowej (3×3)</h4>
-          <div class="muted small-meta">Kliknij komórkę, aby ustawić pozycję nagłówka (T).</div>
+          <div class="btn-row" data-layout-slot-bar style="margin:6px 0;">
+            <button type="button" class="btn btn-sm ${activeLayoutSlot === 'title' ? 'btn-primary' : 'btn-ghost'}" data-layout-slot="title">T — Tytuł</button>
+            <button type="button" class="btn btn-sm ${activeLayoutSlot === 'price' ? 'btn-primary' : 'btn-ghost'}" data-layout-slot="price">C — Cena</button>
+            <button type="button" class="btn btn-sm ${activeLayoutSlot === 'cta' ? 'btn-primary' : 'btn-ghost'}" data-layout-slot="cta">CTA</button>
+          </div>
+          <div class="muted small-meta">
+            Przesuwasz: <strong>${escapeHtml(activeLayoutSlot.toUpperCase())}</strong> (${activePos.row + 1}, ${activePos.col + 1}). Kliknij komórkę.
+          </div>
           ${grid.html}
         </div>
       </div>
@@ -468,9 +517,23 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   grid.bind(container);
 
-  const videoForm = container.querySelector('[data-video-form]');
+  container.querySelectorAll('[data-layout-slot]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      activeLayoutSlot = btn.dataset.layoutSlot || 'title';
+      syncFormToDraft();
+      handlers.rerender?.();
+    });
+  });
+
+  const videoForm = videoFormRef();
   const videoInput = videoForm?.querySelector('[name="video"]');
+  const endSlideInput = videoForm?.querySelector('[name="endSlide"]');
   const videoPreview = container.querySelector('[data-studio-video-preview]');
+  const videoFileLabel = container.querySelector('[data-video-file-label]');
+
+  if (pendingVideoFile && videoPreview) {
+    setLiveVideoPreviewUrl(videoPreview, pendingVideoFile);
+  }
 
   const updateLivePreview = () => {
     if (!videoForm) return;
@@ -517,7 +580,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   videoInput?.addEventListener('change', () => {
     const file = videoInput.files?.[0] || null;
+    pendingVideoFile = file;
     setLiveVideoPreviewUrl(videoPreview, file);
+    if (videoFileLabel) {
+      videoFileLabel.textContent = file ? `Wybrano plik: ${file.name}` : '';
+      videoFileLabel.classList.toggle('hidden', !file);
+    }
     if (file && videoForm) {
       const titleInput = videoForm.querySelector('[name="title"]');
       if (titleInput && !titleInput.value.trim()) {
@@ -525,10 +593,21 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         updateLivePreview();
       }
     }
+    syncFormToDraft();
   });
 
-  videoForm?.querySelectorAll('[name="title"], [name="caption"], [name="keywords"], [name="suggestedTags"], [name="price"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
-    input.addEventListener('input', updateLivePreview);
+  endSlideInput?.addEventListener('change', () => {
+    pendingEndSlideFile = endSlideInput.files?.[0] || null;
+    syncFormToDraft();
+  });
+
+  videoForm?.querySelectorAll('input, textarea, select').forEach((input) => {
+    if (input.type === 'file') return;
+    const evt = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
+    input.addEventListener(evt, () => {
+      updateLivePreview();
+      syncFormToDraft();
+    });
   });
 
   const mktForm = container.querySelector('[data-marketing-schedule-form]');
@@ -583,31 +662,78 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   container.querySelector('[data-go-tasks]')?.addEventListener('click', () => handlers.openTab?.('tasks'));
   container.querySelector('[data-refresh-ana]')?.addEventListener('click', async () => {
+    syncFormToDraft();
     await handlers.refreshAnalytics?.();
   });
 
   videoForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const parsedTags = parseTagsInput(fd.get('suggestedTags'));
-    fd.set('suggestedTags', JSON.stringify(parsedTags));
-    fd.set('subtitles', String(Boolean(e.target.subtitles?.checked)));
-    fd.set('voiceover', String(Boolean(e.target.voiceover?.checked)));
-    fd.set('musicEnabled', String(Boolean(e.target.musicEnabled?.checked)));
-    fd.set('muteOriginalAudio', String(Boolean(e.target.muteOriginalAudio?.checked)));
-    fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
-    await api.createVideoSession(fd);
-    handlers.notify?.('Wysłano wideo do przetwarzania.');
-    await handlers.refreshState?.();
+    handlers.setSubmitting?.(true);
+    try {
+      const fd = new FormData(e.target);
+      const uploadedVideo = fd.get('video');
+      if ((!uploadedVideo || (typeof uploadedVideo === 'object' && uploadedVideo.size === 0)) && pendingVideoFile) {
+        fd.set('video', pendingVideoFile, pendingVideoFile.name);
+      }
+      const uploadedSlide = fd.get('endSlide');
+      if ((!uploadedSlide || (typeof uploadedSlide === 'object' && uploadedSlide.size === 0)) && pendingEndSlideFile) {
+        fd.set('endSlide', pendingEndSlideFile, pendingEndSlideFile.name);
+      }
+      const parsedTags = parseTagsInput(fd.get('suggestedTags'));
+      fd.set('suggestedTags', JSON.stringify(parsedTags));
+      fd.set('subtitles', String(Boolean(e.target.subtitles?.checked)));
+      fd.set('voiceover', String(Boolean(e.target.voiceover?.checked)));
+      fd.set('musicEnabled', String(Boolean(e.target.musicEnabled?.checked)));
+      fd.set('muteOriginalAudio', String(Boolean(e.target.muteOriginalAudio?.checked)));
+      fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
+
+      await api.createVideoSession(fd);
+
+      pendingVideoFile = null;
+      pendingEndSlideFile = null;
+      setLiveVideoPreviewUrl(videoPreview, null);
+      handlers.setStudioDraft?.({
+        title: '',
+        caption: '',
+        voiceoverText: '',
+        keywords: '',
+        suggestedTags: [],
+        endSlideText: '',
+        publishAt: '',
+        price: ''
+      });
+      if (state.drafts?.studioPreview) {
+        Object.assign(state.drafts.studioPreview, {
+          title: '',
+          caption: '',
+          voiceoverText: '',
+          keywords: '',
+          suggestedTags: [],
+          endSlideText: '',
+          publishAt: '',
+          price: ''
+        });
+      }
+
+      handlers.notify?.('Wysłano wideo do przetwarzania.');
+      await handlers.refreshState?.();
+    } finally {
+      handlers.setSubmitting?.(false);
+    }
   });
 
   container.querySelector('[data-slideshow-form]')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
-    await api.createSlideshowSession(fd);
-    handlers.notify?.('Wysłano pokaz slajdów do przetwarzania.');
-    await handlers.refreshState?.();
+    handlers.setSubmitting?.(true);
+    try {
+      const fd = new FormData(e.target);
+      fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
+      await api.createSlideshowSession(fd);
+      handlers.notify?.('Wysłano pokaz slajdów do przetwarzania.');
+      await handlers.refreshState?.();
+    } finally {
+      handlers.setSubmitting?.(false);
+    }
   });
 
   container.querySelectorAll('[data-open-preview]').forEach((btn) => {
