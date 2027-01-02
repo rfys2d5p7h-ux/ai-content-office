@@ -89,6 +89,23 @@ export function normalizeLayout(layout) {
   };
 }
 
+export function extractTitleTags(title = '') {
+  const stopwords = new Set([
+    'i', 'w', 'na', 'z', 'do', 'od', 'dla', 'oraz', 'lub', 'czy', 'jak',
+    'ten', 'ta', 'to', 'te', 'jest', 'są', 'po', 'przy', 'ze', 'we'
+  ]);
+  const tokens = String(title || '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s#-]+/gu, ' ')
+    .split(/[\s,]+/)
+    .map((t) => t.replace(/^#+/, '').trim())
+    .filter((t) => t.length >= 2 && !stopwords.has(t));
+
+  const phrase = tokens.slice(0, 3).join('');
+  const combined = [...tokens, phrase].filter(Boolean);
+  return [...new Set(combined)].slice(0, 12);
+}
+
 export function buildTags(session, savedDraft = {}) {
   const raw = Array.isArray(savedDraft?.tags)
     ? savedDraft.tags
@@ -98,7 +115,20 @@ export function buildTags(session, savedDraft = {}) {
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-  return [...new Set(raw.map((t) => String(t).trim()).filter(Boolean))].slice(0, 12);
+
+  const normalized = [...new Set(raw.map((t) => String(t).trim()).filter(Boolean))];
+  if (normalized.length) return normalized.slice(0, 12);
+
+  const fallbackTitle = savedDraft?.headline ?? session?.headline ?? session?.title ?? '';
+  return extractTitleTags(fallbackTitle);
+}
+
+export function estimateSearchVolume(title = '') {
+  const clean = String(title || '').trim();
+  if (!clean) return 0;
+  const words = clean.split(/\s+/).filter(Boolean).length;
+  const base = Math.max(120, clean.length * 45);
+  return Math.round(base / Math.max(1, words * 0.7));
 }
 
 export function renderGrid3x3(layout, onSelect) {
