@@ -54,6 +54,28 @@ export function createApi(baseUrl = '') {
         method: 'POST'
       });
     },
+    getScrumTasks() {
+      return request('/api/scrum-tasks');
+    },
+    createScrumTask(payload) {
+      return request('/api/scrum-tasks', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    },
+    patchScrumTask(id, patch) {
+      return request(`/api/scrum-tasks/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+    },
+    deleteScrumTask(id) {
+      return request(`/api/scrum-tasks/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+    },
     saveScrumTasks(tasks) {
       return request('/api/scrum-tasks', {
         method: 'PUT',
