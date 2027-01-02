@@ -1,104 +1,85 @@
-import { DEFAULT_MUSIC, normalizeLayout } from './ui-core.js';
-
 const STORAGE_KEY = 'studiopro_pl_state_v3';
+
+const DEFAULT_STATE = {
+  activeTab: 'dashboard',
+  selectedDepartmentId: 'content',
+  searchQuery: '',
+  db: {
+    departments: [],
+    workers: [],
+    integrations: {},
+    activityLogs: [],
+    errorLogs: [],
+    sessions: [],
+    scrumTasks: [],
+    invoices: [],
+    departmentReports: {}
+  },
+  drafts: {
+    humanTasks: [],
+    endSlideLayout: {
+      title: { row: 0, col: 1 },
+      price: { row: 1, col: 1 },
+      cta: { row: 2, col: 1 }
+    },
+    musicUrl: ''
+  }
+};
 
 function loadDrafts() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     return {
-      voicePreset: raw.voicePreset || 'pl_female',
-      musicUrl: raw.musicUrl || DEFAULT_MUSIC[0].url,
-      endSlideLayout: normalizeLayout(raw.endSlideLayout),
-      reviewDrafts: raw.reviewDrafts && typeof raw.reviewDrafts === 'object' ? raw.reviewDrafts : {},
-      humanTasks: Array.isArray(raw.humanTasks) ? raw.humanTasks : []
+      ...structuredClone(DEFAULT_STATE.drafts),
+      ...(raw && typeof raw === 'object' ? raw : {})
     };
   } catch {
-    return {
-      voicePreset: 'pl_female',
-      musicUrl: DEFAULT_MUSIC[0].url,
-      endSlideLayout: normalizeLayout(null),
-      reviewDrafts: {},
-      humanTasks: []
-    };
+    return structuredClone(DEFAULT_STATE.drafts);
   }
+}
+
+function saveDrafts(drafts) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
+  } catch {}
 }
 
 export function createStore() {
   const state = {
-    activeTab: 'dashboard',
-    selectedDepartmentId: 'content',
-    searchQuery: '',
-    db: {
-      sessions: [],
-      scrumTasks: [],
-      invoices: [],
-      workers: [],
-      errorLogs: [],
-      musicOptions: DEFAULT_MUSIC,
-      settings: {},
-      departmentReports: {}
-    },
+    ...structuredClone(DEFAULT_STATE),
     drafts: loadDrafts()
   };
 
-  const persistDrafts = () => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        voicePreset: state.drafts.voicePreset,
-        musicUrl: state.drafts.musicUrl,
-        endSlideLayout: state.drafts.endSlideLayout,
-        reviewDrafts: state.drafts.reviewDrafts,
-        humanTasks: state.drafts.humanTasks
-      }));
-    } catch {}
-  };
-
   return {
-    getState: () => state,
+    getState() {
+      return state;
+    },
+    setDb(db) {
+      if (!db || typeof db !== 'object') return;
+      state.db = {
+        ...structuredClone(DEFAULT_STATE.db),
+        ...db,
+        scrumTasks: Array.isArray(db.scrumTasks) ? db.scrumTasks : [],
+        invoices: Array.isArray(db.invoices) ? db.invoices : [],
+        sessions: Array.isArray(db.sessions) ? db.sessions : []
+      };
+    },
     setTab(tab) {
-      state.activeTab = tab;
+      state.activeTab = tab || 'dashboard';
     },
     setDepartment(deptId) {
+      state.selectedDepartmentId = deptId || 'content';
       state.activeTab = 'departments';
-      state.selectedDepartmentId = deptId;
     },
     setSearch(q) {
       state.searchQuery = String(q || '');
     },
-    setDb(db) {
-      if (!db || typeof db !== 'object') return;
-      state.db = { ...state.db, ...db };
-      const serverVoice = db.settings?.defaultVoice?.voiceId;
-      if (serverVoice && !state.drafts.voicePreset) {
-        state.drafts.voicePreset = serverVoice;
-      }
-    },
-    setDraft(patch) {
-      state.drafts = { ...state.drafts, ...patch };
-      persistDrafts();
-    },
     setEndLayoutCell(slot, row, col) {
-      const next = normalizeLayout({
-        ...state.drafts.endSlideLayout,
+      state.drafts.endSlideLayout = {
+        ...(state.drafts.endSlideLayout || {}),
         [slot]: { row, col }
-      });
-      state.drafts.endSlideLayout = next;
-      persistDrafts();
-    },
-    setReviewDraft(sessionId, patch, skipPersist = false) {
-      if (!sessionId) return;
-      const cur = state.drafts.reviewDrafts[sessionId] || {};
-      state.drafts.reviewDrafts[sessionId] = { ...cur, ...patch };
-      if (!skipPersist) persistDrafts();
-    },
-    clearReviewDraft(sessionId) {
-      if (!sessionId) return;
-      delete state.drafts.reviewDrafts[sessionId];
-      persistDrafts();
-    },
-    setHumanTasks(tasks) {
-      state.drafts.humanTasks = Array.isArray(tasks) ? tasks : [];
-      persistDrafts();
+      };
+      saveDrafts(state.drafts);
     }
   };
 }
