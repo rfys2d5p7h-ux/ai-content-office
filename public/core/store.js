@@ -1,126 +1,131 @@
-export function createApi(baseUrl = '') {
-  const prefix = String(baseUrl || '').replace(/\/+$/, '');
+const STORAGE_KEY = 'studiopro_pl_state_v3';
 
-  async function request(path, options = {}) {
-    const url = `${prefix}${path}`;
-    const res = await fetch(url, options);
-    const contentType = res.headers.get('content-type') || '';
-    const isJson = contentType.includes('application/json');
-    const data = isJson ? await res.json().catch(() => ({})) : await res.text().catch(() => '');
-
-    if (!res.ok) {
-      const msg =
-        (data && typeof data === 'object' && (data.error || data.message)) ||
-        (typeof data === 'string' && data.trim()) ||
-        `HTTP ${res.status}`;
-      throw new Error(msg);
-    }
-    return data;
+const DEFAULT_STATE = {
+  activeTab: 'dashboard',
+  selectedDepartmentId: 'content',
+  searchQuery: '',
+  db: {
+    departments: [],
+    workers: [],
+    integrations: {},
+    activityLogs: [],
+    errorLogs: [],
+    sessions: [],
+    scrumTasks: [],
+    invoices: [],
+    departmentReports: {}
+  },
+  drafts: {
+    humanTasks: [],
+    reviewDrafts: {},
+    settingsDraft: {},
+    studioPreview: {
+      title: '',
+      price: '',
+      textColor: '#ffffff',
+      textBgColor: '#111827'
+    },
+    endSlideLayout: {
+      title: { row: 0, col: 1 },
+      price: { row: 1, col: 1 },
+      cta: { row: 2, col: 1 }
+    },
+    musicUrl: ''
   }
+};
+
+function cloneValue(value) {
+  if (typeof structuredClone === 'function') {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value));
+}
+
+function loadDrafts() {
+  const defaults = cloneValue(DEFAULT_STATE.drafts);
+  try {
+    const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+    if (!raw || typeof raw !== 'object') return defaults;
+
+    return {
+      ...defaults,
+      ...raw,
+      reviewDrafts: raw.reviewDrafts && typeof raw.reviewDrafts === 'object' ? raw.reviewDrafts : {},
+      settingsDraft: raw.settingsDraft && typeof raw.settingsDraft === 'object' ? raw.settingsDraft : {},
+      studioPreview: {
+        ...defaults.studioPreview,
+        ...(raw.studioPreview && typeof raw.studioPreview === 'object' ? raw.studioPreview : {})
+      },
+      endSlideLayout: {
+        ...defaults.endSlideLayout,
+        ...(raw.endSlideLayout && typeof raw.endSlideLayout === 'object' ? raw.endSlideLayout : {})
+      }
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function saveDrafts(drafts) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
+  } catch {}
+}
+
+export function createStore() {
+  const state = {
+    ...cloneValue(DEFAULT_STATE),
+    drafts: loadDrafts()
+  };
 
   return {
     getState() {
-      return request('/api/state');
+      return state;
     },
-    getVoices() {
-      return request('/api/voices');
+    setDb(db) {
+      if (!db || typeof db !== 'object') return;
+      const baseDb = cloneValue(DEFAULT_STATE.db);
+      state.db = {
+        ...baseDb,
+        ...db,
+        scrumTasks: Array.isArray(db.scrumTasks) ? db.scrumTasks : [],
+        invoices: Array.isArray(db.invoices) ? db.invoices : [],
+        sessions: Array.isArray(db.sessions) ? db.sessions : []
+      };
     },
-    createVideoSession(formData) {
-      return request('/api/sessions/video', {
-        method: 'POST',
-        body: formData
-      });
+    setTab(tab) {
+      state.activeTab = tab || 'dashboard';
     },
-    createSlideshowSession(formData) {
-      return request('/api/sessions/slideshow', {
-        method: 'POST',
-        body: formData
-      });
+    setDepartment(deptId) {
+      state.selectedDepartmentId = deptId || 'content';
+      state.activeTab = 'departments';
     },
-    submitSessionDecision(sessionId, payload) {
-      return request(`/api/sessions/${encodeURIComponent(sessionId)}/decision`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+    setSearch(q) {
+      state.searchQuery = String(q || '');
     },
-    publishSessionNow(sessionId) {
-      return request(`/api/sessions/${encodeURIComponent(sessionId)}/publish`, {
-        method: 'POST'
-      });
+    setDraft(key, value) {
+      if (!key) return;
+      state.drafts[key] = value;
+      saveDrafts(state.drafts);
     },
-    refreshAnalytics() {
-      return request('/api/analytics/refresh', {
-        method: 'POST'
-      });
+    setReviewDraft(sessionId, patch) {
+      if (!sessionId) return;
+      const cur = state.drafts.reviewDrafts || {};
+      state.drafts.reviewDrafts = {
+        ...cur,
+        [sessionId]: {
+          ...(cur[sessionId] || {}),
+          ...(patch && typeof patch === 'object' ? patch : {})
+        }
+      };
+      saveDrafts(state.drafts);
     },
-    getScrumTasks() {
-      return request('/api/scrum-tasks');
-    },
-    createScrumTask(payload) {
-      return request('/api/scrum-tasks', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-    },
-    patchScrumTask(id, patch) {
-      return request(`/api/scrum-tasks/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch)
-      });
-    },
-    deleteScrumTask(id) {
-      return request(`/api/scrum-tasks/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-    },
-    saveScrumTasks(tasks) {
-      return request('/api/scrum-tasks', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tasks })
-      });
-    },
-    getInvoices() {
-      return request('/api/invoices');
-    },
-    createInvoice(payload) {
-      return request('/api/invoices', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-    },
-    uploadInvoice(formData) {
-      return request('/api/invoices/upload', {
-        method: 'POST',
-        body: formData
-      });
-    },
-    parseInvoiceOcr(payload) {
-      return request('/api/invoices/ocr', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-    },
-    deleteInvoice(id) {
-      return request(`/api/invoices/${encodeURIComponent(id)}`, {
-        method: 'DELETE'
-      });
-    },
-    getInvoicesExportUrl(format = 'csv') {
-      const fmt = format === 'json' ? 'json' : 'csv';
-      return `${prefix}/api/invoices/export?format=${encodeURIComponent(fmt)}`;
-    },
-    updateSettings(patch) {
-      return request('/api/settings', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch)
-      });
+    setEndLayoutCell(slot, row, col) {
+      state.drafts.endSlideLayout = {
+        ...(state.drafts.endSlideLayout || {}),
+        [slot]: { row, col }
+      };
+      saveDrafts(state.drafts);
     }
   };
 }
