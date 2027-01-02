@@ -15,6 +15,7 @@ let sidebarOpen = false;
 let ws;
 let wsReconnectTimer = null;
 let pendingWsRender = false;
+let isSubmittingForm = false;
 
 function ensureBannerEl() {
   const root = document.getElementById('view-root');
@@ -51,12 +52,21 @@ function setSidebarOpen(open) {
 }
 
 function isUserEditing() {
+  if (isSubmittingForm) return true;
   const active = document.activeElement;
   const modalOpen = Boolean(document.querySelector('[data-modal]:not(.hidden)'));
   if (modalOpen) return true;
   if (!active) return false;
   if (active.matches('[data-global-search]')) return false;
   return Boolean(active.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
+function persistLocalDraft(patch) {
+  try {
+    const raw = JSON.parse(localStorage.getItem('studiopro_pl_state_v3') || '{}');
+    raw.studioPreview = { ...(raw.studioPreview || {}), ...patch };
+    localStorage.setItem('studiopro_pl_state_v3', JSON.stringify(raw));
+  } catch {}
 }
 
 async function refreshState() {
@@ -85,14 +95,38 @@ function makeHandlers() {
       });
     },
     async publishSession(id) {
-      await api.publishSessionNow(id);
-      setBanner('Opublikowano w Meta API.');
-      await refreshState();
+      isSubmittingForm = true;
+      try {
+        await api.publishSessionNow(id);
+        setBanner('Opublikowano w Meta API.');
+        await refreshState();
+      } finally {
+        isSubmittingForm = false;
+      }
     },
     async refreshAnalytics() {
-      await api.refreshAnalytics();
-      setBanner('Odświeżono statystyki.');
-      await refreshState();
+      isSubmittingForm = true;
+      try {
+        await api.refreshAnalytics();
+        setBanner('Odświeżono statystyki.');
+        await refreshState();
+      } finally {
+        isSubmittingForm = false;
+      }
+    },
+    setStudioDraft(patch) {
+      if (!patch || typeof patch !== 'object') return;
+      if (typeof store.setStudioDraft === 'function') {
+        store.setStudioDraft(patch);
+      } else {
+        const st = store.getState();
+        st.drafts = st.drafts || {};
+        st.drafts.studioPreview = { ...(st.drafts.studioPreview || {}), ...patch };
+        persistLocalDraft(patch);
+      }
+    },
+    setSubmitting(val) {
+      isSubmittingForm = Boolean(val);
     },
     rerender: render,
     notify: setBanner,
