@@ -14,6 +14,7 @@ let bannerText = '';
 let sidebarOpen = false;
 let ws;
 let wsReconnectTimer = null;
+let pendingWsRender = false;
 
 function ensureBannerEl() {
   const root = document.getElementById('view-root');
@@ -49,9 +50,19 @@ function setSidebarOpen(open) {
   }
 }
 
+function isUserEditing() {
+  const active = document.activeElement;
+  const modalOpen = Boolean(document.querySelector('[data-modal]:not(.hidden)'));
+  if (modalOpen) return true;
+  if (!active) return false;
+  if (active.matches('[data-global-search]')) return false;
+  return Boolean(active.closest('input, textarea, select, [contenteditable="true"]'));
+}
+
 async function refreshState() {
   const db = await api.getState();
   store.setDb(db);
+  pendingWsRender = false;
   render();
 }
 
@@ -153,6 +164,11 @@ function connectWs() {
         const payload = msg.data ?? msg.payload;
         if (msg.type === 'state' && payload) {
           store.setDb(payload);
+          if (isUserEditing()) {
+            pendingWsRender = true;
+            return;
+          }
+          pendingWsRender = false;
           render();
         }
       } catch {}
@@ -182,8 +198,25 @@ async function init() {
 
   document.querySelector('[data-menu-toggle]')?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
   document.querySelector('[data-sidebar-backdrop]')?.addEventListener('click', () => setSidebarOpen(false));
-  document.querySelector('[data-modal]')?.addEventListener('click', (e) => {
-    if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
+  const modal = document.querySelector('[data-modal]');
+  modal?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) {
+      e.currentTarget.classList.add('hidden');
+      if (pendingWsRender) {
+        pendingWsRender = false;
+        render();
+      }
+    }
+  });
+
+  document.addEventListener('focusout', () => {
+    if (!pendingWsRender) return;
+    setTimeout(() => {
+      if (!isUserEditing() && pendingWsRender) {
+        pendingWsRender = false;
+        render();
+      }
+    }, 120);
   });
 
   const searchInput = document.querySelector('[data-global-search]');
