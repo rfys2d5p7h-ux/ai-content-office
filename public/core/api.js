@@ -1,0 +1,72 @@
+export function createApi(baseUrl = '') {
+  const prefix = String(baseUrl || '').replace(/\/+$/, '');
+
+  async function request(path, options = {}) {
+    const url = `${prefix}${path}`;
+    const res = await fetch(url, options);
+    const contentType = res.headers.get('content-type') || '';
+    const isJson = contentType.includes('application/json');
+    const data = isJson ? await res.json().catch(() => ({})) : await res.text().catch(() => '');
+
+    if (!res.ok) {
+      const msg =
+        (data && typeof data === 'object' && (data.error || data.message)) ||
+        (typeof data === 'string' && data.trim()) ||
+        `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return data;
+  }
+
+  return {
+    getState() {
+      return request('/api/state');
+    },
+    getVoices() {
+      return request('/api/voices');
+    },
+    createVideoSession(formData) {
+      return request('/api/sessions/video', {
+        method: 'POST',
+        body: formData
+      });
+    },
+    createSlideshowSession(formData) {
+      return request('/api/sessions/slideshow', {
+        method: 'POST',
+        body: formData
+      });
+    },
+    submitSessionDecision(sessionId, payload) {
+      return request(`/api/sessions/${encodeURIComponent(sessionId)}/decision`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    },
+    publishSessionNow(sessionId) {
+      return request(`/api/sessions/${encodeURIComponent(sessionId)}/publish`, {
+        method: 'POST'
+      });
+    },
+    refreshAnalytics() {
+      return request('/api/analytics/refresh', {
+        method: 'POST'
+      });
+    },
+    saveScrumTasks(tasks) {
+      return request('/api/scrum-tasks', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tasks })
+      });
+    },
+    updateSettings(patch) {
+      return request('/api/settings', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(patch)
+      });
+    }
+  };
+}
