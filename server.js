@@ -42,10 +42,26 @@ const upload = multer({
   }),
   limits: { fileSize: 150 * 1024 * 1024, files: 14 },
   fileFilter: (_, file, cb) => {
-    const ok = /^(video|image)\//.test(file.mimetype || '');
-    cb(ok ? null : new Error('Dozwolone tylko pliki wideo lub obrazy'));
+    const ext = path.extname(file.originalname || '').toLowerCase();
+    const okMime = /^(video|image)\//.test(file.mimetype || '');
+    const okExt = /\.(mp4|mov|m4v|webm|jpg|jpeg|png|webp|heic|heif)$/i.test(ext);
+    cb(okMime || okExt ? null : new Error('Dozwolone tylko pliki wideo lub obrazy'));
   }
 });
+
+function runUpload(mw) {
+  return (req, res, next) => {
+    mw(req, res, (err) => {
+      if (!err) return next();
+      const msg = err?.code === 'LIMIT_FILE_SIZE'
+        ? 'Plik jest za duży (limit 150 MB)'
+        : (err?.message || 'Błąd przesyłania plików');
+      pushError('Upload', msg, err?.code || '');
+      broadcast();
+      return res.status(400).json({ error: msg });
+    });
+  };
+}
 
 const invoiceUpload = multer({
   storage: multer.diskStorage({
@@ -770,7 +786,8 @@ async function executeSessionDecision(session, body = {}) {
         }
         session.status = 'approved_unpublished';
         upsertContentApprovalScrumTask(session, 'approved_unpublished');
-      } catch {
+      } catch (e) {
+        session.lastError = e?.message || 'Błąd kompilacji';
         session.status = 'rework';
         session.approvedForPublish = false;
       } finally {
@@ -1003,7 +1020,7 @@ app.post('/api/tts', async (req, res) => {
 
 app.post(
   '/api/sessions/video',
-  upload.fields([{ name: 'video', maxCount: 1 }, { name: 'endSlide', maxCount: 1 }]),
+  runUpload(upload.fields([{ name: 'video', maxCount: 1 }, { name: 'endSlide', maxCount: 1 }])),
   async (req, res) => {
     const videoFile = req.files?.video?.[0];
     if (!videoFile) return res.status(400).json({ error: 'Brak pliku wideo' });
@@ -1063,7 +1080,8 @@ app.post(
       if (copyW) mergeWorkerOutput(session, await runWorker(copyW, session));
       if (vidW) mergeWorkerOutput(session, await runWorker(vidW, session));
       session.status = 'pending_approval';
-    } catch {
+    } catch (e) {
+      session.lastError = e?.message || 'Błąd wideo';
       session.status = 'rework';
     }
     await refreshContentAnalytics();
@@ -1071,7 +1089,7 @@ app.post(
   }
 );
 
-app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res) => {
+app.post('/api/sessions/slideshow', runUpload(upload.array('photos', 12)), async (req, res) => {
   const files = req.files || [];
   if (!files.length) return res.status(400).json({ error: 'Dodaj zdjęcia' });
   const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
@@ -1129,7 +1147,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     if (copyW) mergeWorkerOutput(session, await runWorker(copyW, session));
     if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'preview' }));
     session.status = 'pending_approval';
-  } catch {
+  } catch (e) {
+    session.lastError = e?.message || 'Błąd pokazu slajdów';
     session.status = 'rework';
   }
   await refreshContentAnalytics();
