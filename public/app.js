@@ -1,224 +1,226 @@
-import { createStore, escapeHtml } from './core/ui-core.js';
-import { renderTasksView } from './departments/tasks-view.js';
-import { renderSettingsView } from './settings/settings-view.js';
+import { createApi } from './core/api.js';
+import { createStore } from './core/store.js';
+import { DEFAULT_MUSIC, escapeHtml, renderStatusBanner } from './core/ui-core.js';
 import { renderDashboardView, renderSessionsView } from './views/dashboard-sessions.js';
 import { renderDepartmentsView } from './views/departments-studio.js';
+import { renderTasksView } from './views/tasks-workers.js';
+import { renderSettingsView } from './views/settings.js';
 import { openPhonePreview } from './views/phone-preview.js';
 
-const viewRoot = document.getElementById('view-root');
-const wsBadge = document.querySelector('[data-ws-status]');
-const sidebar = document.querySelector('[data-sidebar]');
-const backdrop = document.querySelector('[data-sidebar-backdrop]');
+const api = createApi();
+const store = createStore();
+const tabs = [
+  ['dashboard', 'Pulpit'],
+  ['departments', 'Działy'],
+  ['sessions', 'Sesje'],
+  ['tasks', 'Zadania'],
+  ['workers', 'Workery'],
+  ['settings', 'Ustawienia']
+];
+const deptNames = [
+  ['content', 'Content'],
+  ['marketing', 'Marketing'],
+  ['analytics', 'Analiza'],
+  ['accounting', 'Księgowość']
+];
+let voices = {};
+let bannerText = '';
+let sidebarOpen = false;
+let ws;
+let wsReconnectTimer = null;
 
-let voicesCache = {
-  pl_female: { label: 'Polski (kobieta, naturalny)' },
-  pl_male: { label: 'Polski (mężczyzna, reklama)' },
-  pl_fast: { label: 'Polski (dynamiczny)' },
-  pl_piper: { label: 'Polski (Piper HD — lokalnie)' },
-  en_clear: { label: 'English (neutral)' }
-};
-let statusBanner = '';
-let store;
+function setBanner(msg) {
+  bannerText = msg || '';
+  const el = document.querySelector('[data-banner]');
+  if (el) el.innerHTML = renderStatusBanner(bannerText);
+  if (bannerText) {
+    setTimeout(() => {
+      bannerText = '';
+      if (el) el.innerHTML = '';
+    }, 3500);
+  }
+}
 
 function setSidebarOpen(open) {
-  sidebar?.classList.toggle('is-open', Boolean(open));
-  backdrop?.classList.toggle('is-open', Boolean(open));
+  sidebarOpen = Boolean(open);
+  document.querySelector('[data-sidebar]')?.classList.toggle('is-open', sidebarOpen);
+  document.querySelector('[data-sidebar-backdrop]')?.classList.toggle('is-open', sidebarOpen);
 }
 
-async function requestJson(source, url, options) {
-  try {
-    const r = await fetch(url, options);
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      const msg = data.error || `HTTP ${r.status}`;
-      store?.pushClientError(source, msg, url);
-      throw new Error(msg);
-    }
-    return data;
-  } catch (e) {
-    store?.pushClientError(source, e.message || 'Błąd sieci', url);
-    throw e;
-  }
+async function refreshState() {
+  const db = await api.getState();
+  store.setDb(db);
+  render();
 }
 
-const api = {
-  getState: () => requestJson('API:state', '/api/state'),
-  async getVoices() {
-    try {
-      const r = await fetch('/api/voices');
-      if (r.ok) voicesCache = await r.json();
-    } catch (e) {
-      store?.pushClientError('API:voices', e.message);
-    }
-    return voicesCache;
-  },
-  createVideoSession: (fd) => requestJson('API:video', '/api/sessions/video', { method: 'POST', body: fd }),
-  createSlideshowSession: (fd) => requestJson('API:slideshow', '/api/sessions/slideshow', { method: 'POST', body: fd }),
-  submitSessionDecision: (id, payload) =>
-    requestJson('API:decision', `/api/sessions/${encodeURIComponent(id)}/decision`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
-  async refreshAnalytics() {
-    try {
-      const r = await fetch('/api/analytics/refresh', { method: 'POST' });
-      if (!r.ok) {
-        store?.pushClientError('API:analytics', `HTTP ${r.status}`);
-        return null;
-      }
-      return r.json();
-    } catch (e) {
-      store?.pushClientError('API:analytics', e.message);
-      return null;
-    }
-  },
-  connectIntegration: (provider, payload) =>
-    requestJson(`API:${provider}`, `/api/integrations/${encodeURIComponent(provider)}/connect`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    }),
-  disconnectIntegration: (provider) =>
-    requestJson(`API:${provider}`, `/api/integrations/${encodeURIComponent(provider)}/disconnect`, { method: 'POST' }),
-  async previewTts(payload) {
-    try {
-      const r = await fetch('/api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+function makeHandlers() {
+  return {
+    openTab(tab) {
+      store.setTab(tab);
+      setSidebarOpen(false);
+      render();
+    },
+    openDept(deptId) {
+      store.setDepartment(deptId);
+      setSidebarOpen(false);
+      render();
+    },
+    openPreview(session) {
+      openPhonePreview(session, store, api, voices, (msg) => {
+        if (msg) setBanner(msg);
+        render();
       });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) {
-        store?.pushClientError('API:tts', d.error || `HTTP ${r.status}`);
-        return null;
+    },
+    async publishSession(id) {
+      await api.publishSessionNow(id);
+      setBanner('Opublikowano w Meta API.');
+      await refreshState();
+    },
+    async refreshAnalytics() {
+      await api.refreshAnalytics();
+      setBanner('Odświeżono statystyki.');
+      await refreshState();
+    },
+    rerender: render,
+    notify: setBanner,
+    refreshState,
+    setEndLayoutCell(slot, row, col) {
+      if (typeof store.setEndLayoutCell === 'function') {
+        store.setEndLayoutCell(slot, row, col);
+      } else {
+        const cur = store.getState().drafts.endSlideLayout || {};
+        cur[slot] = { row, col };
+        store.getState().drafts.endSlideLayout = cur;
+        try {
+          const raw = JSON.parse(localStorage.getItem('studiopro_pl_state_v3') || '{}');
+          raw.endSlideLayout = cur;
+          localStorage.setItem('studiopro_pl_state_v3', JSON.stringify(raw));
+        } catch {}
       }
-      return d?.url || null;
-    } catch (e) {
-      store?.pushClientError('API:tts', e.message);
-      return null;
     }
-  }
-};
-
-function notify(msg) {
-  statusBanner = msg || '';
-  render(store.getState());
+  };
 }
 
-const settingsActions = {
-  get voices() { return voicesCache; },
-  onPreviewTts: (payload) => api.previewTts(payload),
-  onConnectIntegration: async (provider, payload) => {
-    await api.connectIntegration(provider, payload);
-    store.setDb(await api.getState());
-    notify('Zapisano integrację.');
-  },
-  onDisconnectIntegration: async (provider) => {
-    await api.disconnectIntegration(provider);
-    store.setDb(await api.getState());
-    notify('Rozłączono integrację.');
-  },
-  onClearClientErrors: () => {
-    store.clearClientErrors();
-    notify('Wyczyszczono lokalne logi błędów.');
-  }
-};
+function renderNav() {
+  const state = store.getState();
+  const nav = document.querySelector('[data-nav]');
+  if (!nav) return;
 
-async function openDept(deptId) {
-  store.setDepartment(deptId);
-  store.setTab('departments');
-  setSidebarOpen(false);
-  if (deptId === 'analytics') {
-    const res = await api.refreshAnalytics();
-    if (res?.sessions) store.setDb(await api.getState());
-  }
+  nav.innerHTML = tabs.map(([id, label]) => `
+    <button type="button" class="nav-btn ${state.activeTab === id ? 'is-active' : ''}" data-nav-tab="${id}">
+      <span>${label}</span>
+    </button>
+    ${id === 'departments' ? `
+      <div style="display:grid;gap:3px;padding-left:14px;">
+        ${deptNames.map(([did, dlabel]) => `
+          <button type="button" class="nav-btn ${state.activeTab === 'departments' && state.selectedDepartmentId === did ? 'is-active' : ''}" data-nav-dept="${did}" style="font-size:0.86rem;padding:6px 10px;">
+            <span>${dlabel}</span>
+          </button>
+        `).join('')}
+      </div>
+    ` : ''}
+  `).join('');
+
+  nav.querySelectorAll('[data-nav-tab]').forEach((b) => b.addEventListener('click', () => makeHandlers().openTab(b.dataset.navTab)));
+  nav.querySelectorAll('[data-nav-dept]').forEach((b) => b.addEventListener('click', () => makeHandlers().openDept(b.dataset.navDept)));
 }
 
-const handlers = {
-  openDept,
-  openTab: (tab) => { store.setTab(tab); setSidebarOpen(false); },
-  notify,
-  rerender: () => render(store.getState()),
-  openPreview: (session) => openPhonePreview(session, store, api, voicesCache, notify),
-  publishSession: async (id) => {
-    await api.submitSessionDecision(id, { decision: 'publish' });
-    store.setDb(await api.getState());
-    notify('Opublikowano materiał.');
-  },
-  refreshAnalytics: async () => {
-    await api.refreshAnalytics();
-    store.setDb(await api.getState());
-    notify('Odświeżono metryki Meta API.');
+function render() {
+  const state = store.getState();
+  const main = document.querySelector('[data-main]');
+  const wsDot = document.querySelector('[data-ws-status]');
+  if (!main) return;
+  if (wsDot) wsDot.textContent = ws?.readyState === 1 ? 'Online' : 'Offline';
+
+  renderNav();
+  const handlers = makeHandlers();
+  if (state.activeTab === 'dashboard') renderDashboardView(main, state, handlers);
+  else if (state.activeTab === 'departments') renderDepartmentsView(main, state, api, voices, handlers);
+  else if (state.activeTab === 'sessions') renderSessionsView(main, state, handlers);
+  else if (state.activeTab === 'tasks' || state.activeTab === 'workers') renderTasksView(main, state, api, handlers, state.activeTab);
+  else if (state.activeTab === 'settings') renderSettingsView(main, state, api, store, voices, handlers);
+}
+
+function connectWs() {
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
   }
-};
-
-function render(state) {
-  document.querySelectorAll('[data-tab]').forEach((b) => b.classList.toggle('is-active', b.dataset.tab === state.activeTab));
-  document.querySelectorAll('[data-dept-nav]').forEach((b) => {
-    b.classList.toggle('is-active', state.activeTab === 'departments' && b.dataset.deptNav === state.selectedDepartmentId);
-  });
-  if (wsBadge) wsBadge.textContent = state.connected ? 'Na żywo' : 'Offline';
-
-  viewRoot.innerHTML = `${statusBanner ? `<div class="status-banner">${escapeHtml(statusBanner)}</div>` : ''}<div id="view-slot"></div>`;
-  const slot = document.getElementById('view-slot');
-
-  if (state.activeTab === 'tasks') renderTasksView(slot, store);
-  else if (state.activeTab === 'departments') renderDepartmentsView(slot, state, api, voicesCache, handlers);
-  else if (state.activeTab === 'sessions') renderSessionsView(slot, state, handlers);
-  else if (state.activeTab === 'settings') renderSettingsView(slot, store, settingsActions);
-  else renderDashboardView(slot, state, handlers);
-}
-
-store = createStore(render);
-
-window.addEventListener('error', (e) => {
-  store.pushClientError('Browser:error', e.message || 'Błąd skryptu', e.filename ? `${e.filename}:${e.lineno}` : '');
-});
-window.addEventListener('unhandledrejection', (e) => {
-  const reason = e.reason;
-  store.pushClientError('Browser:promise', reason?.message || String(reason || 'Promise rejected'), reason?.stack || '');
-});
-
-document.querySelector('[data-menu-toggle]')?.addEventListener('click', () => {
-  setSidebarOpen(!sidebar?.classList.contains('is-open'));
-});
-backdrop?.addEventListener('click', () => setSidebarOpen(false));
-
-document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
-  store.setTab(b.dataset.tab);
-  setSidebarOpen(false);
-}));
-document.querySelectorAll('[data-dept-nav]').forEach((b) => b.addEventListener('click', () => openDept(b.dataset.deptNav)));
-document.querySelector('[data-global-search]')?.addEventListener('input', (e) => {
-  store.updateDrafts({ searchQuery: e.target.value });
-  if (store.getState().activeTab !== 'tasks') store.setTab('tasks');
-});
-
-function connectWebSocket() {
-  const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}`);
-  ws.addEventListener('open', () => store.setConnected(true));
-  ws.addEventListener('close', () => {
-    store.setConnected(false);
-    store.pushClientError('WebSocket', 'Rozłączono z serwerem — ponawiam połączenie');
-    setTimeout(connectWebSocket, 2500);
-  });
-  ws.addEventListener('message', (e) => {
-    try {
-      const msg = JSON.parse(e.data);
-      if (msg?.type === 'state' && msg.data) store.setDb(msg.data);
-    } catch (err) {
-      store.pushClientError('WebSocket:parse', err.message);
-    }
-  });
-}
-
-(async function bootstrap() {
-  setSidebarOpen(false);
-  render(store.getState());
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
   try {
-    const [dbState] = await Promise.all([api.getState(), api.getVoices()]);
-    store.setDb(dbState);
-  } catch {}
-  connectWebSocket();
-})();
+    ws = new WebSocket(`${proto}//${location.host}/ws`);
+    ws.onopen = () => {
+      const wsDot = document.querySelector('[data-ws-status]');
+      if (wsDot) wsDot.textContent = 'Online';
+    };
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === 'state' && msg.payload) {
+          store.setDb(msg.payload);
+          render();
+        }
+      } catch {}
+    };
+    ws.onerror = () => {};
+    ws.onclose = () => {
+      const wsDot = document.querySelector('[data-ws-status]');
+      if (wsDot) wsDot.textContent = 'Offline';
+      wsReconnectTimer = setTimeout(connectWs, 3000);
+    };
+  } catch {
+    wsReconnectTimer = setTimeout(connectWs, 3000);
+  }
+}
+
+async function init() {
+  const root = document.getElementById('app');
+  if (!root) return;
+
+  root.innerHTML = `
+    <div class="app-shell">
+      <div class="sidebar-backdrop" data-sidebar-backdrop></div>
+      <aside class="sidebar" data-sidebar>
+        <div class="brand"><div class="brand-mark">SP</div><strong>StudioPro</strong></div>
+        <div class="nav-list" data-nav></div>
+      </aside>
+      <div class="main-col">
+        <header class="topbar">
+          <button type="button" class="btn btn-sm menu-toggle" data-menu-toggle>☰</button>
+          <input type="search" class="search-input" placeholder="Szukaj zadań, projektów, klientów..." data-global-search />
+          <div class="topbar-actions">
+            <span class="badge" data-ws-status>Łączenie...</span>
+            <button type="button" class="btn btn-sm" data-btn-refresh>Odśwież</button>
+          </div>
+        </header>
+        <div class="content-wrap">
+          <div data-banner></div>
+          <main data-main></main>
+        </div>
+      </div>
+    </div>
+    <div class="modal hidden" data-modal>
+      <div class="modal-box" data-modal-box></div>
+    </div>
+  `;
+
+  document.querySelector('[data-menu-toggle]')?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
+  document.querySelector('[data-sidebar-backdrop]')?.addEventListener('click', () => setSidebarOpen(false));
+  document.querySelector('[data-btn-refresh]')?.addEventListener('click', refreshState);
+  document.querySelector('[data-modal]')?.addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
+  });
+
+  const [stateRes, voiceRes] = await Promise.allSettled([api.getState(), api.getVoices()]);
+  if (stateRes.status === 'fulfilled') store.setDb(stateRes.value);
+  if (voiceRes.status === 'fulfilled') voices = voiceRes.value.voices || {};
+  else voices = { pl_female: { label: 'PL Kobieta' }, pl_male: { label: 'PL Mężczyzna' } };
+
+  const musicOpts = store.getState().db.musicOptions || DEFAULT_MUSIC;
+  if (!store.getState().drafts.musicUrl && musicOpts[0]) store.getState().drafts.musicUrl = musicOpts[0].url;
+
+  render();
+  connectWs();
+}
+
+init();
