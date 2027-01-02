@@ -77,11 +77,27 @@ const DEFAULT_DB = {
     googleAds: { connected: false, accountId: '', updatedAt: null },
     meta: { connected: false, accountId: '', updatedAt: null }
   },
+  settings: {
+    defaultVoice: { voiceId: 'pl_female', provider: 'edge_tts', stability: 0.65, similarityBoost: 0.8, speed: 1.0 },
+    integrations: {
+      metaConnected: false,
+      instagramConnected: false,
+      facebookConnected: false,
+      metaPageName: '',
+      metaAccountId: '',
+      openaiConnected: false,
+      openaiModel: 'gpt-4o-mini',
+      elevenlabsConnected: false,
+      webhookUrl: ''
+    },
+    accounting: { companyName: '', nip: '', currency: 'PLN', vatRate: 23, autoFlagInvoices: true }
+  },
   activityLogs: [],
   errorLogs: [],
   sessions: [],
   scrumTasks: [],
   invoices: [],
+  scheduledPublications: [],
   departmentReports: { content: null, marketing: null, analytics: null, accounting: null }
 };
 
@@ -101,17 +117,29 @@ function loadDb() {
     parsed.sessions?.forEach((s) => {
       if (s.status === 'compiling' || s.status === 'processing') s.status = 'rework';
     });
-    parsed.integrations = parsed.integrations || structuredClone(DEFAULT_DB.integrations);
+    parsed.integrations = {
+      ...structuredClone(DEFAULT_DB.integrations),
+      ...(parsed.integrations && typeof parsed.integrations === 'object' ? parsed.integrations : {})
+    };
     for (const key of ['googleAds', 'meta']) {
       if (!integrationSecrets[key] && parsed.integrations[key]?.connected) {
         parsed.integrations[key].connected = false;
       }
     }
+    parsed.settings = {
+      ...structuredClone(DEFAULT_DB.settings),
+      ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
+      integrations: {
+        ...structuredClone(DEFAULT_DB.settings.integrations),
+        ...(parsed.settings?.integrations && typeof parsed.settings.integrations === 'object' ? parsed.settings.integrations : {})
+      }
+    };
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
     parsed.errorLogs = Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [];
     parsed.sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
     parsed.scrumTasks = Array.isArray(parsed.scrumTasks) ? parsed.scrumTasks : [];
     parsed.invoices = Array.isArray(parsed.invoices) ? parsed.invoices : [];
+    parsed.scheduledPublications = Array.isArray(parsed.scheduledPublications) ? parsed.scheduledPublications : [];
     parsed.departmentReports = {
       ...structuredClone(DEFAULT_DB.departmentReports),
       ...(parsed.departmentReports && typeof parsed.departmentReports === 'object' ? parsed.departmentReports : {})
@@ -315,6 +343,19 @@ function appendScrumHistory(task, action, details = {}) {
   task.history = task.history.slice(0, 50);
 }
 
+function markSessionReadyForMarketing(sessionId) {
+  if (!sessionId) return;
+  const s = (db.sessions || []).find((x) => x.id === sessionId);
+  if (!s) return;
+  s.readyForMarketing = true;
+  if (!s.marketingStatus || s.marketingStatus === 'pending') {
+    s.marketingStatus = 'ready';
+  }
+  if (s.status === 'pending_approval' || s.status === 'rework') {
+    s.status = 'approved_unpublished';
+  }
+}
+
 function upsertContentApprovalScrumTask(session, decisionStatus) {
   if (!session || !session.id) return null;
   if (!Array.isArray(db.scrumTasks)) db.scrumTasks = [];
@@ -363,6 +404,9 @@ function upsertContentApprovalScrumTask(session, decisionStatus) {
       toStatus: mappedStatus,
       sessionStatus: decisionStatus
     });
+  }
+  if (mappedStatus === 'done') {
+    markSessionReadyForMarketing(session.id);
   }
   return task;
 }
@@ -481,6 +525,36 @@ app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.get('/api/state', (_, res) => res.json({ ...db, musicOptions: getMusicOptions() }));
 app.get('/api/voices', (_, res) => res.json(VOICE_PRESETS));
 
+app.patch('/api/settings', (req, res) => {
+  const patch = req.body || {};
+  db.settings = {
+    ...(db.settings || {}),
+    ...(patch.defaultVoice ? { defaultVoice: patch.defaultVoice } : {}),
+    ...(patch.accounting ? { accounting: patch.accounting } : {}),
+    ...(patch.integrations
+      ? { integrations: { ...(db.settings?.integrations || {}), ...patch.integrations } }
+      : {})
+  };
+
+  if (patch.integrations) {
+    const metaConnected = Boolean(
+      patch.integrations.metaConnected ??
+      (patch.integrations.instagramConnected && patch.integrations.facebookConnected)
+    );
+    db.integrations.meta = {
+      ...(db.integrations.meta || {}),
+      connected: metaConnected,
+      accountId: patch.integrations.metaAccountId || db.integrations.meta?.accountId || '',
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  pushActivity('Ustawienia', 'Zaktualizowano konfigurację systemu');
+  schedulePersist();
+  broadcast();
+  res.json({ ok: true, settings: db.settings, integrations: db.integrations });
+});
+
 app.get('/api/keywords/suggest', async (req, res) => {
   const q = String(req.query?.q || '').trim();
   if (!q) return res.json({ primary: [], extra: [], volumes: {} });
@@ -546,6 +620,15 @@ app.post('/api/integrations/:provider/connect', (req, res) => {
   }
   integrationSecrets[provider] = apiKey;
   db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
+  if (provider === 'meta') {
+    db.settings.integrations = {
+      ...(db.settings.integrations || {}),
+      metaConnected: true,
+      instagramConnected: true,
+      facebookConnected: true,
+      metaAccountId: accountId
+    };
+  }
   pushActivity('Marketing', `Połączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
   broadcast();
   res.json(db.integrations[provider]);
@@ -556,6 +639,14 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
   if (!['googleAds', 'meta'].includes(provider)) return res.status(400).json({ error: 'Nieznany dostawca' });
   integrationSecrets[provider] = '';
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
+  if (provider === 'meta') {
+    db.settings.integrations = {
+      ...(db.settings.integrations || {}),
+      metaConnected: false,
+      instagramConnected: false,
+      facebookConnected: false
+    };
+  }
   pushActivity('Marketing', `Rozłączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
   broadcast();
   res.json(db.integrations[provider]);
@@ -620,6 +711,8 @@ app.post(
       voicePreset: req.body.voicePreset || 'pl_female',
       metrics: { views: 0, likes: 0 },
       status: 'processing',
+      readyForMarketing: false,
+      marketingStatus: 'pending',
       createdAt: new Date().toISOString()
     };
 
@@ -684,6 +777,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     musicUrl: musicEnabled ? (req.body.musicUrl || musicOptions[0]?.url || pickRandomMusic()) : null,
     metrics: { views: 0, likes: 0 },
     status: 'processing',
+    readyForMarketing: false,
+    marketingStatus: 'pending',
     createdAt: new Date().toISOString()
   };
 
@@ -710,6 +805,16 @@ app.post('/api/sessions/:id/metrics', async (req, res) => {
   if (!s) return res.status(404).json({ error: 'Nie znaleziono' });
   s.metrics = { views: Number(req.body.views) || 0, likes: Number(req.body.likes) || 0, updatedAt: new Date().toISOString() };
   await refreshContentAnalytics();
+  broadcast();
+  res.json(s);
+});
+
+app.post('/api/sessions/:id/marketing-ready', (req, res) => {
+  const s = db.sessions.find((x) => x.id === req.params.id);
+  if (!s) return res.status(404).json({ error: 'Nie znaleziono sesji' });
+  markSessionReadyForMarketing(s.id);
+  pushActivity('Marketing', `Materiał «${s.headline || s.title}» przekazany do Marketingu`);
+  schedulePersist();
   broadcast();
   res.json(s);
 });
@@ -801,6 +906,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     session.status = 'published';
     session.publishedAt = new Date().toISOString();
     session.approvedForPublish = true;
+    session.readyForMarketing = true;
     upsertContentApprovalScrumTask(session, 'published');
     if (accW) {
       await runWorker(accW, {
@@ -816,6 +922,65 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   }
   await refreshContentAnalytics();
   broadcast();
+});
+
+app.post('/api/marketing/schedule', (req, res) => {
+  const sessionId = String(req.body?.sessionId || '').trim();
+  const publishAt = String(req.body?.publishAt || '').trim();
+  const rawChannels = Array.isArray(req.body?.channels)
+    ? req.body.channels
+    : req.body?.channel === 'both'
+      ? ['instagram', 'facebook']
+      : [req.body?.channel].filter(Boolean);
+
+  const channels = [...new Set(rawChannels.map((c) => String(c).toLowerCase()))].filter((c) =>
+    ['instagram', 'facebook'].includes(c)
+  );
+
+  if (!sessionId) return res.status(400).json({ error: 'Wybierz materiał wideo/sesję' });
+  if (!channels.length) return res.status(400).json({ error: 'Wybierz kanał: Instagram, Facebook lub oba' });
+  if (!publishAt) return res.status(400).json({ error: 'Podaj datę i godzinę publikacji' });
+
+  const session = (db.sessions || []).find((s) => s.id === sessionId);
+  if (!session) return res.status(404).json({ error: 'Nie znaleziono sesji' });
+
+  const metaInteg = db.integrations?.meta || {};
+  const settingsInteg = db.settings?.integrations || {};
+  const hasMetaSecret = Boolean(integrationSecrets.meta || process.env.META_ACCESS_TOKEN);
+
+  const igOk = Boolean(settingsInteg.instagramConnected ?? (metaInteg.connected && hasMetaSecret));
+  const fbOk = Boolean(settingsInteg.facebookConnected ?? (metaInteg.connected && hasMetaSecret));
+
+  const missing = [];
+  if (channels.includes('instagram') && !igOk) missing.push('Instagram API');
+  if (channels.includes('facebook') && !fbOk) missing.push('Facebook API');
+
+  if (missing.length) {
+    const msg = `Brak połączenia API: ${missing.join(', ')}`;
+    pushError('Marketing', msg, JSON.stringify({ sessionId, channels, publishAt }));
+    broadcast();
+    return res.status(400).json({ error: msg, missing });
+  }
+
+  const job = {
+    id: `sched_${uuidv4().slice(0, 8)}`,
+    sessionId,
+    title: session.headline || session.title || 'Materiał',
+    channels,
+    publishAt,
+    status: 'scheduled',
+    createdAt: new Date().toISOString()
+  };
+
+  db.scheduledPublications.unshift(job);
+  session.readyForMarketing = true;
+  session.marketingStatus = 'scheduled';
+  session.publishAt = publishAt;
+
+  pushActivity('Marketing', `Zaplanowano «${job.title}» (${channels.join(' + ')}) na ${publishAt}`);
+  schedulePersist();
+  broadcast();
+  res.status(201).json(job);
 });
 
 app.post('/api/tasks/custom', async (req, res) => {
@@ -852,6 +1017,7 @@ app.post('/api/scrum-tasks', (req, res) => {
   };
   appendScrumHistory(task, 'created', { status: task.status, color: task.color });
   db.scrumTasks.unshift(task);
+  if (task.status === 'done' && task.sessionId) markSessionReadyForMarketing(task.sessionId);
   schedulePersist();
   broadcast();
   res.status(201).json(task);
@@ -906,6 +1072,9 @@ app.put('/api/scrum-tasks', (req, res) => {
         toColor: color
       });
     }
+    if (task.status === 'done' && task.sessionId) {
+      markSessionReadyForMarketing(task.sessionId);
+    }
     return task;
   });
 
@@ -936,6 +1105,9 @@ app.patch('/api/scrum-tasks/:id', (req, res) => {
     fromColor: prevColor,
     toColor: task.color
   });
+  if (task.status === 'done' && task.sessionId) {
+    markSessionReadyForMarketing(task.sessionId);
+  }
   schedulePersist();
   broadcast();
   res.json(task);
@@ -964,7 +1136,7 @@ app.post('/api/invoices', invoiceUpload.single('file'), (req, res) => {
   res.status(201).json(invoice);
 });
 
-app.post('/api/invoices/ocr', invoiceUpload.single('file'), async (req, res) => {
+async function handleInvoiceOcr(req, res) {
   const body = req.body || {};
   const file = req.file || null;
 
@@ -996,7 +1168,10 @@ app.post('/api/invoices/ocr', invoiceUpload.single('file'), async (req, res) => 
   pushActivity('Księgowość', `OCR dokumentu ${invoice.number} (${invoice.gross.toFixed(2)} ${invoice.currency})`);
   broadcast();
   res.status(201).json(invoice);
-});
+}
+
+app.post('/api/invoices/ocr', invoiceUpload.single('file'), handleInvoiceOcr);
+app.post('/api/invoices/upload', invoiceUpload.single('invoice'), handleInvoiceOcr);
 
 app.delete('/api/invoices/:id', (req, res) => {
   const idx = (db.invoices || []).findIndex((x) => x.id === req.params.id);
