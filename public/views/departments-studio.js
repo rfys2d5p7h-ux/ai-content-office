@@ -1,4 +1,5 @@
 import {
+  buildTags,
   escapeHtml,
   getEffectiveStatus,
   getFeedUrl,
@@ -21,7 +22,15 @@ function getDeptInvoices(state) {
   return [];
 }
 
-function renderAccountingPanel(state, api, handlers) {
+function estimateSearchVolume(title = '') {
+  const clean = String(title).trim();
+  if (!clean) return 0;
+  const words = clean.split(/\s+/).filter(Boolean).length;
+  const base = Math.max(120, clean.length * 45);
+  return Math.round(base / Math.max(1, words * 0.7));
+}
+
+function renderAccountingPanel(state, api) {
   const invoices = getDeptInvoices(state);
   const report = state.db?.departmentReports?.accounting || null;
   const totals = report?.totals || invoices.reduce(
@@ -66,8 +75,16 @@ function renderAccountingPanel(state, api, handlers) {
         </div>
       </div>
 
+      <form data-invoice-upload-form class="panel">
+        <label class="field-label">Automatyczny OCR faktury (PDF / JPG / PNG)</label>
+        <div class="btn-row">
+          <input type="file" name="invoiceFile" accept=".pdf,image/*" class="input" />
+          <button type="submit" class="btn btn-sm">Wgraj i rozpoznaj</button>
+        </div>
+      </form>
+
       <form data-ocr-form class="panel">
-        <label class="field-label">Tekst OCR / faktura (NIP, numer, kwota brutto, stawka VAT)</label>
+        <label class="field-label">Tekst OCR / paragon (ręczne wpisanie tylko dla paragonów)</label>
         <textarea name="ocrText" class="input" rows="3" placeholder="FV/2027/01 NIP 5260250995 BRUTTO 1230.00 PLN 23%"></textarea>
         <div class="form-row-2">
           <div>
@@ -118,6 +135,19 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   const musicOptions = Array.isArray(state.db?.musicOptions) ? state.db.musicOptions : [];
   const voiceEntries = Object.entries(voices || {});
   const layout = normalizeLayout(state.drafts?.endSlideLayout);
+  const isAccounting = deptId === 'accounting';
+
+  const initialDraft = state.drafts?.studioPreview || {
+    title: '',
+    price: '',
+    textColor: '#ffffff',
+    textBgColor: '#111827'
+  };
+  const initialTags = typeof buildTags === 'function'
+    ? buildTags({ title: initialDraft.title }, initialDraft)
+    : [];
+  const initialVolume = estimateSearchVolume(initialDraft.title);
+
   const grid = renderGrid3x3(layout, (row, col) => {
     handlers.setEndLayoutCell?.('title', row, col);
     handlers.rerender?.();
@@ -130,14 +160,16 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <h2 style="margin:0;">${escapeHtml(dept.name)}</h2>
           <div class="muted small-meta">Dział • Sesje: ${sessions.length}</div>
         </div>
-        <div class="btn-row">
-          <button type="button" class="btn btn-sm" data-refresh-ana>Odśwież analitykę</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-go-tasks>Zadania Scrum</button>
-        </div>
+        ${!isAccounting ? `
+          <div class="btn-row">
+            <button type="button" class="btn btn-sm" data-refresh-ana>Odśwież analitykę</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-go-tasks>Zadania Scrum</button>
+          </div>
+        ` : ''}
       </div>
     </section>
 
-    ${deptId === 'accounting' ? renderAccountingPanel(state, api, handlers) : ''}
+    ${isAccounting ? renderAccountingPanel(state, api) : ''}
 
     ${deptId === 'content' ? `
       <div class="studio-layout">
@@ -145,14 +177,22 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <h3 style="margin:0;">Studio wideo i pokazów slajdów</h3>
           <form data-video-form class="panel">
             <strong>Nowe wideo</strong>
-            <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" />
+            <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
             <input type="file" name="video" accept="video/*" class="input" required />
             <input type="file" name="endSlide" accept="image/*" class="input" />
             <div class="form-row-2">
-              <input type="text" name="price" class="input" placeholder="Cena (np. 199 zł)" />
+              <input type="text" name="price" class="input" placeholder="Cena (np. 199 zł)" value="${escapeHtml(initialDraft.price)}" />
               <select name="voicePreset" class="input">
                 ${voiceEntries.map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v?.label || k)}</option>`).join('')}
               </select>
+            </div>
+            <div class="form-row-2">
+              <label class="field-label">Kolor tekstu
+                <input type="color" name="textColor" class="input" value="${escapeHtml(initialDraft.textColor)}" />
+              </label>
+              <label class="field-label">Tło tekstu
+                <input type="color" name="textBgColor" class="input" value="${escapeHtml(initialDraft.textBgColor)}" />
+              </label>
             </div>
             <div class="checks-row">
               <label><input type="checkbox" name="subtitles" /> Napisy</label>
@@ -174,7 +214,15 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         </div>
 
         <div class="studio-preview-col card">
-          <h3 style="margin:0;">Siatka planszy końcowej (3×3)</h3>
+          <h3 style="margin:0;">Podgląd na żywo i tagi</h3>
+          <div class="muted small-meta" data-studio-volume>Szacowany wolumen: ${initialVolume} / mies.</div>
+          <div data-studio-live-box style="padding:14px;border-radius:10px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;">
+            ${escapeHtml(initialDraft.title || 'Wpisz tytuł, aby zobaczyć podgląd')}
+          </div>
+          <div class="tags-wrap" data-studio-tags>
+            ${initialTags.map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`).join('')}
+          </div>
+          <h4 style="margin:8px 0 0;">Siatka planszy końcowej (3×3)</h4>
           <div class="muted small-meta">Kliknij komórkę, aby ustawić pozycję nagłówka (T).</div>
           ${grid.html}
         </div>
@@ -207,12 +255,44 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   grid.bind(container);
 
+  const videoForm = container.querySelector('[data-video-form]');
+  const updateLivePreview = () => {
+    if (!videoForm) return;
+    const title = String(videoForm.querySelector('[name="title"]')?.value || '');
+    const textColor = String(videoForm.querySelector('[name="textColor"]')?.value || '#ffffff');
+    const textBgColor = String(videoForm.querySelector('[name="textBgColor"]')?.value || '#111827');
+
+    const box = container.querySelector('[data-studio-live-box]');
+    if (box) {
+      box.style.color = textColor;
+      box.style.backgroundColor = textBgColor;
+      box.textContent = title || 'Wpisz tytuł, aby zobaczyć podgląd';
+    }
+
+    const volEl = container.querySelector('[data-studio-volume]');
+    if (volEl) {
+      volEl.textContent = `Szacowany wolumen: ${estimateSearchVolume(title)} / mies.`;
+    }
+
+    const tagsEl = container.querySelector('[data-studio-tags]');
+    if (tagsEl && typeof buildTags === 'function') {
+      const tags = buildTags({ title }, { headline: title });
+      tagsEl.innerHTML = tags
+        .map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`)
+        .join('');
+    }
+  };
+
+  videoForm?.querySelectorAll('[name="title"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
+    input.addEventListener('input', updateLivePreview);
+  });
+
   container.querySelector('[data-go-tasks]')?.addEventListener('click', () => handlers.openTab?.('tasks'));
   container.querySelector('[data-refresh-ana]')?.addEventListener('click', async () => {
     await handlers.refreshAnalytics?.();
   });
 
-  container.querySelector('[data-video-form]')?.addEventListener('submit', async (e) => {
+  videoForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
     fd.set('subtitles', String(Boolean(e.target.subtitles?.checked)));
@@ -244,6 +324,20 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     btn.addEventListener('click', async () => {
       await handlers.publishSession?.(btn.dataset.publishSession);
     });
+  });
+
+  container.querySelector('[data-invoice-upload-form]')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fileInput = e.target.querySelector('[name="invoiceFile"]');
+    const file = fileInput?.files?.[0];
+    if (!file) return;
+    if (typeof api.uploadInvoice === 'function') {
+      const fd = new FormData();
+      fd.append('invoice', file);
+      await api.uploadInvoice(fd);
+      handlers.notify?.('Wysłano fakturę do OCR.');
+      await handlers.refreshState?.();
+    }
   });
 
   container.querySelector('[data-ocr-form]')?.addEventListener('submit', async (e) => {
