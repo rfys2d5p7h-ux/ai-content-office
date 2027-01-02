@@ -39,11 +39,15 @@ module.exports = async function run(ctx) {
         candidate,
         voicePreset
       );
-      if (ctx.tools.fs.existsSync(candidate)) {
+      if (ctx.tools.fs.existsSync(candidate) && ctx.tools.fs.statSync(candidate).size > 200) {
         voicePath = candidate;
         tempFiles.push(candidate);
+      } else {
+        ctx.log('Uwaga: plik lektora jest pusty lub nie powstał.');
       }
-    } catch {}
+    } catch (e) {
+      ctx.log(`Błąd syntezy lektora (TTS): ${e.message}`);
+    }
   }
 
   const fontFile = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf';
@@ -135,38 +139,43 @@ module.exports = async function run(ctx) {
     let inputIndex = 1;
 
     if (includeOriginalAudio) {
-      filters.push('[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.0[oa]');
+      const origVol = voicePath ? '0.25' : '1.0';
+      filters.push(`[0:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=${origVol}[oa]`);
       audioTracks.push('[oa]');
     }
 
     if (voicePath) {
       mainArgs.push('-i', voicePath);
-      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=1.15[va]`);
+      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=2.2[va]`);
       audioTracks.push('[va]');
       inputIndex += 1;
     }
 
     if (hasMusic) {
       mainArgs.push('-stream_loop', '-1', '-i', musicFile);
-      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=${voicePath ? '0.22' : '0.45'}[ma]`);
+      const musicVol = voicePath ? '0.14' : '0.45';
+      filters.push(`[${inputIndex}:a]aformat=sample_fmts=fltp:sample_rates=44100:channel_layouts=stereo,volume=${musicVol}[ma]`);
       audioTracks.push('[ma]');
       inputIndex += 1;
     }
 
     if (audioTracks.length > 1) {
-      filters.push(`${audioTracks.join('')}amix=inputs=${audioTracks.length}:duration=first:dropout_transition=2,volume=1.15[aout]`);
+      const weights = audioTracks.map((t) => (t === '[va]' ? '3' : '1')).join(' ');
+      filters.push(
+        `${audioTracks.join('')}amix=inputs=${audioTracks.length}:duration=first:weights=${weights}:dropout_transition=2,volume=1.6[aout]`
+      );
       mainArgs.push(
         '-filter_complex', filters.join(';'),
         '-map', '[v]', '-map', '[aout]',
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
-        '-c:a', 'aac', '-b:a', '128k', '-shortest', mainFile
+        '-c:a', 'aac', '-b:a', '192k', '-shortest', mainFile
       );
     } else if (audioTracks.length === 1) {
       mainArgs.push(
         '-filter_complex', filters.join(';'),
         '-map', '[v]', '-map', audioTracks[0],
         '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '28',
-        '-c:a', 'aac', '-b:a', '128k', '-shortest', mainFile
+        '-c:a', 'aac', '-b:a', '192k', '-shortest', mainFile
       );
     } else {
       mainArgs.push(
