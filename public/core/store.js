@@ -17,6 +17,8 @@ const DEFAULT_STATE = {
   },
   drafts: {
     humanTasks: [],
+    reviewDrafts: {},
+    settingsDraft: {},
     endSlideLayout: {
       title: { row: 0, col: 1 },
       price: { row: 1, col: 1 },
@@ -31,7 +33,13 @@ function loadDrafts() {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     return {
       ...structuredClone(DEFAULT_STATE.drafts),
-      ...(raw && typeof raw === 'object' ? raw : {})
+      ...(raw && typeof raw === 'object' ? raw : {}),
+      reviewDrafts: raw && typeof raw.reviewDrafts === 'object' && raw.reviewDrafts ? raw.reviewDrafts : {},
+      settingsDraft: raw && typeof raw.settingsDraft === 'object' && raw.settingsDraft ? raw.settingsDraft : {},
+      endSlideLayout: {
+        ...structuredClone(DEFAULT_STATE.drafts.endSlideLayout),
+        ...(raw && typeof raw.endSlideLayout === 'object' ? raw.endSlideLayout : {})
+      }
     };
   } catch {
     return structuredClone(DEFAULT_STATE.drafts);
@@ -73,6 +81,23 @@ export function createStore() {
     },
     setSearch(q) {
       state.searchQuery = String(q || '');
+    },
+    setDraft(key, value) {
+      if (!key) return;
+      state.drafts[key] = value;
+      saveDrafts(state.drafts);
+    },
+    setReviewDraft(sessionId, patch) {
+      if (!sessionId) return;
+      const cur = state.drafts.reviewDrafts || {};
+      state.drafts.reviewDrafts = {
+        ...cur,
+        [sessionId]: {
+          ...(cur[sessionId] || {}),
+          ...(patch && typeof patch === 'object' ? patch : {})
+        }
+      };
+      saveDrafts(state.drafts);
     },
     setEndLayoutCell(slot, row, col) {
       state.drafts.endSlideLayout = {
