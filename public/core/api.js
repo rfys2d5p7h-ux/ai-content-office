@@ -93,6 +93,12 @@ export function createApi(baseUrl = '') {
         body: JSON.stringify(payload)
       });
     },
+    uploadInvoice(formData) {
+      return request('/api/invoices/upload', {
+        method: 'POST',
+        body: formData
+      });
+    },
     parseInvoiceOcr(payload) {
       return request('/api/invoices/ocr', {
         method: 'POST',
