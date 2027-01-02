@@ -12,6 +12,7 @@ import {
 let activeVideoObjectUrl = null;
 let pendingVideoFile = null;
 let pendingEndSlideFile = null;
+let pendingPhotoFiles = [];
 let activeLayoutSlot = 'title';
 
 function setLiveVideoPreviewUrl(videoEl, file) {
@@ -402,11 +403,11 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <form data-video-form class="panel" novalidate>
             <strong>Nowe wideo</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
-            <input type="file" name="video" accept="video/*" class="input" />
+            <input type="file" name="video" accept="video/*,.mov,.mp4,.m4v" class="input" />
             <div class="small-meta ${pendingVideoFile ? '' : 'hidden'}" data-video-file-label style="color:#16a34a;font-weight:600;">
               ${pendingVideoFile ? `Zachowano plik do wysyłki: ${escapeHtml(pendingVideoFile.name)} (${Math.max(1, Math.round(pendingVideoFile.size / 1024))} KB)` : ''}
             </div>
-            <input type="file" name="endSlide" accept="image/*" class="input" />
+            <input type="file" name="endSlide" accept="image/*,.heic,.heif" class="input" />
             ${pendingEndSlideFile ? `<div class="muted small-meta">Plansza końcowa: ${escapeHtml(pendingEndSlideFile.name)}</div>` : ''}
 
             <label class="field-label">Opis posta (caption)</label>
@@ -472,7 +473,10 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
           <form data-slideshow-form class="panel" novalidate>
             <strong>Nowy pokaz slajdów</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł pokazu" />
-            <input type="file" name="photos" accept="image/*" multiple class="input" />
+            <input type="file" name="photos" accept="image/*,.heic,.heif" multiple class="input" />
+            <div class="small-meta ${pendingPhotoFiles.length ? '' : 'hidden'}" data-photos-label style="color:#16a34a;font-weight:600;">
+              ${pendingPhotoFiles.length ? `Wybrano zdjęć: ${pendingPhotoFiles.length}` : ''}
+            </div>
             <button type="submit" class="btn btn-primary btn-sm">Uruchom pokaz</button>
           </form>
         </div>
@@ -647,6 +651,19 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     syncFormToDraft();
   });
 
+  const slideshowForm = container.querySelector('[data-slideshow-form]');
+  const photosInput = slideshowForm?.querySelector('[name="photos"]');
+  const photosLabel = container.querySelector('[data-photos-label]');
+
+  photosInput?.addEventListener('change', () => {
+    const list = Array.from(photosInput.files || []).filter((f) => f && f.size > 0);
+    if (list.length) pendingPhotoFiles = list;
+    if (photosLabel) {
+      photosLabel.textContent = pendingPhotoFiles.length ? `Wybrano zdjęć: ${pendingPhotoFiles.length}` : '';
+      photosLabel.classList.toggle('hidden', !pendingPhotoFiles.length);
+    }
+  });
+
   videoForm?.querySelectorAll('input, textarea, select').forEach((input) => {
     if (input.type === 'file') return;
     const evt = input.type === 'checkbox' || input.tagName === 'SELECT' ? 'change' : 'input';
@@ -786,20 +803,23 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     }
   });
 
-  const slideshowForm = container.querySelector('[data-slideshow-form]');
   slideshowForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     handlers.setSubmitting?.(true);
     handlers.notify?.('Wysyłanie pokazu slajdów...');
     try {
       const fd = new FormData(e.target);
-      const photos = fd.getAll('photos').filter((f) => f && typeof f === 'object' && f.size > 0);
+      const inputPhotos = Array.from(photosInput?.files || []).filter((f) => f && f.size > 0);
+      const photos = inputPhotos.length ? inputPhotos : pendingPhotoFiles;
       if (!photos.length) {
         handlers.notify?.('Dodaj zdjęcia przed uruchomieniem pokazu.');
         return;
       }
+      fd.delete('photos');
+      photos.forEach((f, i) => fd.append('photos', f, f.name || `photo-${i + 1}.jpg`));
       fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
       await api.createSlideshowSession(fd);
+      pendingPhotoFiles = [];
       handlers.notify?.('Wysłano pokaz slajdów do przetwarzania.');
       await handlers.refreshState?.();
     } catch (err) {
