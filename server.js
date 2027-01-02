@@ -15,6 +15,14 @@ const { dirs, tools, ensureDefaultMusic, getMusicOptions, pickRandomMusic, synth
 const PORT = Number(process.env.PORT || 3000);
 const VAT_RATES = [23, 8, 5, 0];
 
+const WORKER_SCRIPT_MAP = {
+  'copy.js': 'keywords',
+  'publish.js': 'campaign',
+  'accounting.js': 'accounting',
+  'custom.js': 'generic',
+  'analytics.js': 'generic'
+};
+
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use('/uploads', express.static(dirs.uploadsDir));
@@ -35,7 +43,7 @@ const upload = multer({
   limits: { fileSize: 150 * 1024 * 1024, files: 14 },
   fileFilter: (_, file, cb) => {
     const ok = /^(video|image)\//.test(file.mimetype || '');
-    cb(ok ? null : new Error('Dozwolone tylko pliki wideo lub obrazy'), ok);
+    cb(ok ? null : new Error('Dozwolone tylko pliki wideo lub obrazy'));
   }
 });
 
@@ -47,7 +55,7 @@ const invoiceUpload = multer({
   limits: { fileSize: 25 * 1024 * 1024, files: 1 },
   fileFilter: (_, file, cb) => {
     const ok = /^(image\/|application\/pdf$)/.test(file.mimetype || '');
-    cb(ok ? null : new Error('Dozwolone tylko pliki PDF lub obrazy'), ok);
+    cb(ok ? null : new Error('Dozwolone tylko pliki PDF lub obrazy'));
   }
 });
 
@@ -274,7 +282,7 @@ function schedulePersist() {
 }
 
 const server = http.createServer(app);
-const wss = new WebSocket.Server({ server });
+const wss = new WebSocket.Server({ server, path: '/ws' });
 
 function broadcast() {
   schedulePersist();
@@ -350,6 +358,19 @@ function localKeywordFallback(q) {
   ];
 }
 
+function resolveWorkerScript(worker) {
+  const scriptFile = String(worker?.scriptFile || '');
+  const directPath = scriptFile ? path.join(dirs.scriptsDir, scriptFile) : null;
+  if (directPath && fs.existsSync(directPath)) {
+    return { scriptPath: directPath, workerKey: WORKER_SCRIPT_MAP[scriptFile] || null };
+  }
+  const bundlePath = path.join(dirs.scriptsDir, 'workers.bundle.js');
+  if (fs.existsSync(bundlePath)) {
+    return { scriptPath: bundlePath, workerKey: WORKER_SCRIPT_MAP[scriptFile] || 'generic' };
+  }
+  return { scriptPath: null, workerKey: null };
+}
+
 async function runWorker(worker, payload = {}) {
   const dept = db.departments.find((d) => d.id === worker.departmentId);
   const deptName = dept?.name || 'Dział';
@@ -361,16 +382,23 @@ async function runWorker(worker, payload = {}) {
   pushActivity(deptName, `${deptName}: przetwarzanie «${taskTitle}»`);
   broadcast();
 
+  const { scriptPath, workerKey } = resolveWorkerScript(worker);
+
   const ctx = {
-    task: { id: payload.id || uuidv4(), title: taskTitle, payload },
+    task: {
+      id: payload.id || uuidv4(),
+      title: taskTitle,
+      worker: workerKey || payload.worker,
+      type: workerKey || payload.type,
+      payload
+    },
     tools,
     log: (m) => { worker.lastLog = String(m); pushActivity(deptName, `${deptName}: ${m}`); broadcast(); },
     progress: (p) => { worker.progress = Math.max(0, Math.min(100, p)); broadcast(); }
   };
 
   try {
-    const scriptPath = path.join(dirs.scriptsDir, worker.scriptFile);
-    if (!fs.existsSync(scriptPath)) {
+    if (!scriptPath) {
       worker.status = 'idle';
       worker.progress = 100;
       worker.lastLog = 'Pominięto (brak skryptu workera)';
@@ -678,6 +706,114 @@ function applySettingsPatch(patch = {}) {
     accountId: integPatch.metaAccountId || db.integrations.meta?.accountId || '',
     updatedAt: new Date().toISOString()
   };
+}
+
+async function executeSessionDecision(session, body = {}) {
+  if (activeSessionLocks.has(session.id)) {
+    return { status: 409, data: { error: 'Sesja jest właśnie przetwarzana' } };
+  }
+
+  const {
+    decision = 'approve',
+    headline, headlineOptions, caption, keywords, suggestedTags,
+    slideTexts, transition, voicePreset, musicEnabled, musicUrl, price,
+    endSlideSec, endSlideText, endSlideLayout, textColor, textBgColor, publishAt, muteOriginalAudio
+  } = body || {};
+
+  if (typeof headline === 'string') session.headline = headline;
+  if (Array.isArray(headlineOptions)) session.headlineOptions = headlineOptions;
+  if (typeof caption === 'string') session.caption = caption;
+  if (typeof keywords === 'string') session.keywords = keywords;
+  if (Array.isArray(suggestedTags)) session.suggestedTags = suggestedTags;
+  if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
+  if (typeof transition === 'string') session.transition = transition;
+  if (typeof voicePreset === 'string') session.voicePreset = voicePreset;
+  if (typeof musicEnabled === 'boolean') session.musicEnabled = musicEnabled;
+  if (typeof muteOriginalAudio === 'boolean') session.muteOriginalAudio = muteOriginalAudio;
+  if (typeof musicUrl === 'string') session.musicUrl = musicUrl || null;
+  if (typeof price === 'string') session.price = price;
+  if (endSlideSec !== undefined) session.endSlideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
+  if (typeof endSlideText === 'string') session.endSlideText = endSlideText;
+  if (typeof textColor === 'string') session.textColor = textColor;
+  if (typeof textBgColor === 'string') session.textBgColor = textBgColor;
+  if (endSlideLayout && typeof endSlideLayout === 'object') session.endSlideLayout = endSlideLayout;
+  if (typeof publishAt === 'string') session.publishAt = publishAt;
+
+  if (decision === 'rework') {
+    session.status = 'rework';
+    session.approvedForPublish = false;
+    upsertContentApprovalScrumTask(session, 'rework');
+    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
+    schedulePersist();
+    broadcast();
+    return { status: 200, data: session };
+  }
+
+  activeSessionLocks.add(session.id);
+
+  if (decision === 'approve') {
+    session.status = 'compiling';
+    session.approvedForPublish = true;
+    upsertContentApprovalScrumTask(session, 'pending_approval');
+    pushActivity('Akceptacje', `Zatwierdzono «${session.headline}» (do publikacji w Marketingu)`);
+    schedulePersist();
+    broadcast();
+
+    setImmediate(async () => {
+      try {
+        if (session.mode === 'video') {
+          const vidW = db.workers.find((w) => w.id === 'w-video');
+          if (vidW) mergeWorkerOutput(session, await runWorker(vidW, session));
+        } else if (session.mode === 'slideshow') {
+          const slideW = db.workers.find((w) => w.id === 'w-slide');
+          if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'compile' }));
+        }
+        session.status = 'approved_unpublished';
+        upsertContentApprovalScrumTask(session, 'approved_unpublished');
+      } catch {
+        session.status = 'rework';
+        session.approvedForPublish = false;
+      } finally {
+        activeSessionLocks.delete(session.id);
+      }
+      await refreshContentAnalytics();
+      broadcast();
+    });
+
+    return { status: 200, data: session };
+  }
+
+  session.status = 'compiling';
+  pushActivity('Marketing', `Publikacja «${session.headline}»`);
+  broadcast();
+
+  setImmediate(async () => {
+    try {
+      const mktW = db.workers.find((w) => w.id === 'w-mkt');
+      const accW = db.workers.find((w) => w.id === 'w-acc');
+      if (mktW) await runWorker(mktW, session);
+      session.status = 'published';
+      session.publishedAt = new Date().toISOString();
+      session.approvedForPublish = true;
+      session.readyForMarketing = true;
+      upsertContentApprovalScrumTask(session, 'published');
+      if (accW) {
+        await runWorker(accW, {
+          invoices: db.invoices,
+          sessionsCount: db.sessions.length,
+          publishedCount: db.sessions.filter((x) => x.status === 'published').length
+        });
+      }
+    } catch {
+      session.status = 'approved_unpublished';
+    } finally {
+      activeSessionLocks.delete(session.id);
+    }
+    await refreshContentAnalytics();
+    broadcast();
+  });
+
+  return { status: 200, data: session };
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
@@ -1022,106 +1158,15 @@ app.post('/api/sessions/:id/marketing-ready', (req, res) => {
 app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
-  if (activeSessionLocks.has(session.id)) {
-    return res.status(409).json({ error: 'Sesja jest właśnie przetwarzana' });
-  }
+  const result = await executeSessionDecision(session, req.body || {});
+  res.status(result.status).json(result.data);
+});
 
-  const {
-    decision = 'approve',
-    headline, headlineOptions, caption, keywords, suggestedTags,
-    slideTexts, transition, voicePreset, musicEnabled, musicUrl, price,
-    endSlideSec, endSlideText, endSlideLayout, textColor, textBgColor, publishAt, muteOriginalAudio
-  } = req.body || {};
-
-  if (typeof headline === 'string') session.headline = headline;
-  if (Array.isArray(headlineOptions)) session.headlineOptions = headlineOptions;
-  if (typeof caption === 'string') session.caption = caption;
-  if (typeof keywords === 'string') session.keywords = keywords;
-  if (Array.isArray(suggestedTags)) session.suggestedTags = suggestedTags;
-  if (Array.isArray(slideTexts)) session.slideTexts = slideTexts;
-  if (typeof transition === 'string') session.transition = transition;
-  if (typeof voicePreset === 'string') session.voicePreset = voicePreset;
-  if (typeof musicEnabled === 'boolean') session.musicEnabled = musicEnabled;
-  if (typeof muteOriginalAudio === 'boolean') session.muteOriginalAudio = muteOriginalAudio;
-  if (typeof musicUrl === 'string') session.musicUrl = musicUrl || null;
-  if (typeof price === 'string') session.price = price;
-  if (endSlideSec !== undefined) session.endSlideSec = Math.max(1, Math.min(15, Number(endSlideSec) || 4));
-  if (typeof endSlideText === 'string') session.endSlideText = endSlideText;
-  if (typeof textColor === 'string') session.textColor = textColor;
-  if (typeof textBgColor === 'string') session.textBgColor = textBgColor;
-  if (endSlideLayout && typeof endSlideLayout === 'object') session.endSlideLayout = endSlideLayout;
-  if (typeof publishAt === 'string') session.publishAt = publishAt;
-
-  if (decision === 'rework') {
-    session.status = 'rework';
-    session.approvedForPublish = false;
-    upsertContentApprovalScrumTask(session, 'rework');
-    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
-    schedulePersist();
-    broadcast();
-    return res.json(session);
-  }
-
-  activeSessionLocks.add(session.id);
-
-  if (decision === 'approve') {
-    session.status = 'compiling';
-    session.approvedForPublish = true;
-    upsertContentApprovalScrumTask(session, 'pending_approval');
-    pushActivity('Akceptacje', `Zatwierdzono «${session.headline}» (do publikacji w Marketingu)`);
-    schedulePersist();
-    broadcast();
-    res.json(session);
-
-    try {
-      if (session.mode === 'video') {
-        const vidW = db.workers.find((w) => w.id === 'w-video');
-        if (vidW) mergeWorkerOutput(session, await runWorker(vidW, session));
-      } else if (session.mode === 'slideshow') {
-        const slideW = db.workers.find((w) => w.id === 'w-slide');
-        if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'compile' }));
-      }
-      session.status = 'approved_unpublished';
-      upsertContentApprovalScrumTask(session, 'approved_unpublished');
-    } catch {
-      session.status = 'rework';
-      session.approvedForPublish = false;
-    } finally {
-      activeSessionLocks.delete(session.id);
-    }
-    await refreshContentAnalytics();
-    broadcast();
-    return;
-  }
-
-  session.status = 'compiling';
-  pushActivity('Marketing', `Publikacja «${session.headline}»`);
-  broadcast();
-  res.json(session);
-
-  try {
-    const mktW = db.workers.find((w) => w.id === 'w-mkt');
-    const accW = db.workers.find((w) => w.id === 'w-acc');
-    if (mktW) await runWorker(mktW, session);
-    session.status = 'published';
-    session.publishedAt = new Date().toISOString();
-    session.approvedForPublish = true;
-    session.readyForMarketing = true;
-    upsertContentApprovalScrumTask(session, 'published');
-    if (accW) {
-      await runWorker(accW, {
-        invoices: db.invoices,
-        sessionsCount: db.sessions.length,
-        publishedCount: db.sessions.filter((x) => x.status === 'published').length
-      });
-    }
-  } catch {
-    session.status = 'approved_unpublished';
-  } finally {
-    activeSessionLocks.delete(session.id);
-  }
-  await refreshContentAnalytics();
-  broadcast();
+app.post('/api/sessions/:id/publish', async (req, res) => {
+  const session = db.sessions.find((s) => s.id === req.params.id);
+  if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
+  const result = await executeSessionDecision(session, { ...(req.body || {}), decision: 'publish' });
+  res.status(result.status).json(result.data);
 });
 
 app.post('/api/marketing/schedule', (req, res) => {
