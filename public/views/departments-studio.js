@@ -32,6 +32,21 @@ function setLiveVideoPreviewUrl(videoEl, file) {
   videoEl.play?.().catch(() => {});
 }
 
+function layoutToCss(pos) {
+  const row = Math.max(0, Math.min(2, Number(pos?.row ?? 1)));
+  const col = Math.max(0, Math.min(2, Number(pos?.col ?? 1)));
+
+  const left = col === 0 ? '10px' : col === 2 ? 'auto' : '50%';
+  const right = col === 2 ? '10px' : 'auto';
+  const top = row === 0 ? '14px' : row === 2 ? 'auto' : '50%';
+  const bottom = row === 2 ? '18px' : 'auto';
+
+  const tx = col === 1 ? '-50%' : '0';
+  const ty = row === 1 ? '-50%' : '0';
+
+  return `position:absolute;z-index:2;left:${left};right:${right};top:${top};bottom:${bottom};transform:translate(${tx},${ty});max-width:calc(100% - 20px);`;
+}
+
 function formatDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -337,12 +352,18 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     handlers.setStudioDraft?.(patch);
   };
 
-  const grid = renderGrid3x3(layout, (row, col) => {
+  const applyLayoutCell = (row, col) => {
     syncFormToDraft();
+    state.drafts = state.drafts || {};
+    state.drafts.endSlideLayout = {
+      ...layout,
+      [activeLayoutSlot]: { row, col }
+    };
     handlers.setEndLayoutCell?.(activeLayoutSlot, row, col);
     handlers.rerender?.();
-  });
+  };
 
+  const grid = renderGrid3x3(layout, applyLayoutCell);
   const activePos = layout[activeLayoutSlot] || { row: 0, col: 1 };
 
   container.innerHTML = `
@@ -372,7 +393,9 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <strong>Nowe wideo</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
             <input type="file" name="video" accept="video/*" class="input" ${pendingVideoFile ? '' : 'required'} />
-            ${pendingVideoFile ? `<div class="muted small-meta" data-video-file-label>Wybrano plik: ${escapeHtml(pendingVideoFile.name)}</div>` : '<div class="muted small-meta hidden" data-video-file-label></div>'}
+            <div class="small-meta ${pendingVideoFile ? '' : 'hidden'}" data-video-file-label style="color:#16a34a;font-weight:600;">
+              ${pendingVideoFile ? `Zachowano plik do wysyłki: ${escapeHtml(pendingVideoFile.name)} (${Math.max(1, Math.round(pendingVideoFile.size / 1024))} KB)` : ''}
+            </div>
             <input type="file" name="endSlide" accept="image/*" class="input" />
             ${pendingEndSlideFile ? `<div class="muted small-meta">Plansza końcowa: ${escapeHtml(pendingEndSlideFile.name)}</div>` : ''}
 
@@ -402,7 +425,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
             <div class="form-row-2">
               <div>
-                <label class="field-label">Tekst na planszy końcowej</label>
+                <label class="field-label">Tekst na planszy końcowej (CTA)</label>
                 <input type="text" name="endSlideText" class="input" placeholder="CTA / wezwanie do działania" value="${escapeHtml(initialDraft.endSlideText || '')}" />
               </div>
               <div>
@@ -450,7 +473,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <div style="display:flex;justify-content:space-between;padding:6px 12px;font-size:11px;color:#d6d3eb;">
               <span>9:41</span><span><strong>Reels / IG</strong></span><span>5G</span>
             </div>
-            <div class="phone-screen" data-studio-phone-screen style="position:relative;aspect-ratio:9/16;background:#090d16;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:12px;">
+            <div class="phone-screen" data-studio-phone-screen style="position:relative;aspect-ratio:9/16;background:#090d16;overflow:hidden;padding:12px;">
               <video
                 data-studio-video-preview
                 class="hidden"
@@ -459,13 +482,16 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
                 loop
                 playsinline
                 controls
-                style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;"
+                style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:1;"
               ></video>
-              <div data-studio-live-box style="position:relative;z-index:2;padding:10px 12px;border-radius:8px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;font-size:13px;text-align:center;">
-                ${escapeHtml(initialDraft.title || 'Podgląd nagłówka')}
+              <div data-studio-live-box style="${layoutToCss(layout.title)}padding:8px 10px;border-radius:8px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;font-size:12px;text-align:center;">
+                ${escapeHtml(initialDraft.title || 'T — Nagłówek')}
               </div>
-              <div data-studio-price-badge style="position:absolute;z-index:2;bottom:14px;right:12px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.7);color:#fff;font-size:11px;font-weight:700;">
-                ${escapeHtml(initialDraft.price || '')}
+              <div data-studio-price-badge style="${layoutToCss(layout.price)}padding:5px 9px;border-radius:6px;background:rgba(250,204,21,0.92);color:#111827;font-size:11px;font-weight:800;${initialDraft.price ? '' : 'opacity:0.65;'}">
+                ${escapeHtml(initialDraft.price ? `C: ${initialDraft.price}` : 'C — Cena')}
+              </div>
+              <div data-studio-cta-badge style="${layoutToCss(layout.cta)}padding:5px 9px;border-radius:6px;background:rgba(17,24,39,0.88);color:#fff;font-size:11px;font-weight:700;${initialDraft.endSlideText ? '' : 'opacity:0.65;'}">
+                ${escapeHtml(initialDraft.endSlideText || 'CTA')}
               </div>
             </div>
             <div class="phone-caption-box">
@@ -484,7 +510,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <button type="button" class="btn btn-sm ${activeLayoutSlot === 'cta' ? 'btn-primary' : 'btn-ghost'}" data-layout-slot="cta">CTA</button>
           </div>
           <div class="muted small-meta">
-            Przesuwasz: <strong>${escapeHtml(activeLayoutSlot.toUpperCase())}</strong> (${activePos.row + 1}, ${activePos.col + 1}). Kliknij komórkę.
+            Przesuwasz: <strong>${escapeHtml(activeLayoutSlot.toUpperCase())}</strong> (${activePos.row + 1}, ${activePos.col + 1}) • T=(${layout.title.row + 1},${layout.title.col + 1}) C=(${layout.price.row + 1},${layout.price.col + 1}) CTA=(${layout.cta.row + 1},${layout.cta.col + 1})
           </div>
           ${grid.html}
         </div>
@@ -542,6 +568,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     const keywords = String(videoForm.querySelector('[name="keywords"]')?.value || '');
     const tagsRaw = String(videoForm.querySelector('[name="suggestedTags"]')?.value || '');
     const price = String(videoForm.querySelector('[name="price"]')?.value || '');
+    const cta = String(videoForm.querySelector('[name="endSlideText"]')?.value || '');
     const textColor = String(videoForm.querySelector('[name="textColor"]')?.value || '#ffffff');
     const textBgColor = String(videoForm.querySelector('[name="textBgColor"]')?.value || '#111827');
 
@@ -549,13 +576,19 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     if (box) {
       box.style.color = textColor;
       box.style.backgroundColor = textBgColor;
-      box.textContent = title || 'Podgląd nagłówka';
+      box.textContent = title || 'T — Nagłówek';
     }
 
     const priceEl = container.querySelector('[data-studio-price-badge]');
     if (priceEl) {
-      priceEl.textContent = price;
-      priceEl.classList.toggle('hidden', !price);
+      priceEl.textContent = price ? `C: ${price}` : 'C — Cena';
+      priceEl.style.opacity = price ? '1' : '0.65';
+    }
+
+    const ctaEl = container.querySelector('[data-studio-cta-badge]');
+    if (ctaEl) {
+      ctaEl.textContent = cta || 'CTA';
+      ctaEl.style.opacity = cta ? '1' : '0.65';
     }
 
     const capEl = container.querySelector('[data-studio-caption]');
@@ -583,8 +616,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     pendingVideoFile = file;
     setLiveVideoPreviewUrl(videoPreview, file);
     if (videoFileLabel) {
-      videoFileLabel.textContent = file ? `Wybrano plik: ${file.name}` : '';
+      videoFileLabel.textContent = file
+        ? `Zachowano plik do wysyłki: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+        : '';
       videoFileLabel.classList.toggle('hidden', !file);
+    }
+    if (videoInput) {
+      videoInput.required = !file;
     }
     if (file && videoForm) {
       const titleInput = videoForm.querySelector('[name="title"]');
