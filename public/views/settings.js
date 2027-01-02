@@ -15,8 +15,11 @@ function getDefaultVoice(state, voices) {
 
 function getIntegrations(state) {
   const saved = state.db?.settings?.integrations || {};
+  const metaConnected = Boolean(saved.metaConnected);
   return {
-    metaConnected: Boolean(saved.metaConnected),
+    metaConnected,
+    instagramConnected: Boolean(saved.instagramConnected ?? metaConnected),
+    facebookConnected: Boolean(saved.facebookConnected ?? metaConnected),
     metaPageName: saved.metaPageName || '',
     metaAccountId: saved.metaAccountId || '',
     openaiConnected: Boolean(saved.openaiConnected),
@@ -37,33 +40,46 @@ function getAccountingSettings(state) {
   };
 }
 
+function applySettingsToStore(store, state, nextSettings) {
+  const mergedDb = {
+    ...(state.db || {}),
+    settings: nextSettings
+  };
+  if (typeof store.setDb === 'function') {
+    store.setDb(mergedDb);
+  }
+}
+
 export function renderSettingsView(container, state, api, store, voices, handlers) {
   const dv = getDefaultVoice(state, voices);
   const integ = getIntegrations(state);
   const acc = getAccountingSettings(state);
   const voiceEntries = Object.entries(voices || {});
+  const metaBadge = (integ.instagramConnected || integ.facebookConnected || integ.metaConnected)
+    ? 'Meta OK'
+    : 'Brak API';
 
   container.innerHTML = `
     <div class="card">
       <div class="card-head">
         <div>
           <h2 style="margin:0;">Ustawienia</h2>
-          <div class="muted small-meta">GÅos domyÅlny, integracje API oraz konfiguracja ksiÄgowoÅci.</div>
+          <div class="muted small-meta">Głos domyślny, integracje API oraz konfiguracja księgowości.</div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" data-reset-drafts>WyczyÅÄ lokalne szkice</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-reset-drafts>Wyczyść lokalne szkice</button>
       </div>
     </div>
 
     <details class="settings-accordion" open>
       <summary>
-        <span>GÅos domyÅlny (TTS / Lektor)</span>
+        <span>Głos domyślny (TTS / Lektor)</span>
         <span class="badge">${escapeHtml(dv.voiceId)}</span>
       </summary>
       <div class="settings-accordion-body">
         <form data-voice-settings-form class="card" style="background:var(--surface-2);">
           <div class="form-row-2">
             <div>
-              <label class="field-label">GÅos</label>
+              <label class="field-label">Głos</label>
               <select name="voiceId" class="input">
                 ${voiceEntries.length
                   ? voiceEntries.map(([k, v]) => `<option value="${escapeHtml(k)}" ${dv.voiceId === k ? 'selected' : ''}>${escapeHtml(v.label || k)}</option>`).join('')
@@ -86,18 +102,18 @@ export function renderSettingsView(container, state, api, store, voices, handler
               <input type="range" name="speed" min="0.7" max="1.4" step="0.05" value="${dv.speed}" style="width:100%;" />
             </div>
             <div>
-              <label class="field-label">StabilnoÅÄ: <span data-stab-val>${dv.stability.toFixed(2)}</span></label>
+              <label class="field-label">Stabilność: <span data-stab-val>${dv.stability.toFixed(2)}</span></label>
               <input type="range" name="stability" min="0" max="1" step="0.05" value="${dv.stability}" style="width:100%;" />
             </div>
           </div>
 
           <div>
-            <label class="field-label">PodobieÅstwo (similarity): <span data-sim-val>${dv.similarityBoost.toFixed(2)}</span></label>
+            <label class="field-label">Podobieństwo (similarity): <span data-sim-val>${dv.similarityBoost.toFixed(2)}</span></label>
             <input type="range" name="similarityBoost" min="0" max="1" step="0.05" value="${dv.similarityBoost}" style="width:100%;" />
           </div>
 
           <div class="btn-row">
-            <button type="submit" class="btn btn-primary btn-sm">Zapisz gÅos domyÅlny</button>
+            <button type="submit" class="btn btn-primary btn-sm">Zapisz głos domyślny</button>
           </div>
         </form>
       </div>
@@ -105,8 +121,8 @@ export function renderSettingsView(container, state, api, store, voices, handler
 
     <details class="settings-accordion">
       <summary>
-        <span>Integracje (Meta, OpenAI, ElevenLabs, Webhook)</span>
-        <span class="badge">${integ.metaConnected ? 'Meta OK' : 'Konfiguracja'}</span>
+        <span>Integracje (Meta, Instagram, Facebook, OpenAI, ElevenLabs, Webhook)</span>
+        <span class="badge">${metaBadge}</span>
       </summary>
       <div class="settings-accordion-body">
         <form data-integrations-form class="card" style="background:var(--surface-2);">
@@ -133,7 +149,9 @@ export function renderSettingsView(container, state, api, store, voices, handler
           </div>
 
           <div class="checks-row">
-            <label><input type="checkbox" name="metaConnected" ${integ.metaConnected ? 'checked' : ''} /> Meta API aktywne</label>
+            <label><input type="checkbox" name="instagramConnected" ${integ.instagramConnected ? 'checked' : ''} /> Instagram API aktywne</label>
+            <label><input type="checkbox" name="facebookConnected" ${integ.facebookConnected ? 'checked' : ''} /> Facebook API aktywne</label>
+            <label><input type="checkbox" name="metaConnected" ${integ.metaConnected ? 'checked' : ''} /> Meta API (ogólne)</label>
             <label><input type="checkbox" name="openaiConnected" ${integ.openaiConnected ? 'checked' : ''} /> OpenAI aktywne</label>
             <label><input type="checkbox" name="elevenlabsConnected" ${integ.elevenlabsConnected ? 'checked' : ''} /> ElevenLabs aktywne</label>
           </div>
@@ -147,8 +165,8 @@ export function renderSettingsView(container, state, api, store, voices, handler
 
     <details class="settings-accordion">
       <summary>
-        <span>KsiÄgowoÅÄ i faktury</span>
-        <span class="badge">${escapeHtml(acc.currency)} Â· VAT ${escapeHtml(String(acc.vatRate))}%</span>
+        <span>Księgowość i faktury</span>
+        <span class="badge">${escapeHtml(acc.currency)} · VAT ${escapeHtml(String(acc.vatRate))}%</span>
       </summary>
       <div class="settings-accordion-body">
         <form data-accounting-form class="card" style="background:var(--surface-2);">
@@ -179,11 +197,11 @@ export function renderSettingsView(container, state, api, store, voices, handler
           </div>
 
           <div class="checks-row">
-            <label><input type="checkbox" name="autoFlagInvoices" ${acc.autoFlagInvoices ? 'checked' : ''} /> Oznaczaj faktury wymagajÄce uwagi</label>
+            <label><input type="checkbox" name="autoFlagInvoices" ${acc.autoFlagInvoices ? 'checked' : ''} /> Oznaczaj faktury wymagające uwagi</label>
           </div>
 
           <div class="btn-row">
-            <button type="submit" class="btn btn-primary btn-sm">Zapisz ustawienia ksiÄgowoÅci</button>
+            <button type="submit" class="btn btn-primary btn-sm">Zapisz ustawienia księgowości</button>
           </div>
         </form>
       </div>
@@ -213,17 +231,20 @@ export function renderSettingsView(container, state, api, store, voices, handler
         stability: Number(fd.get('stability') ?? 0.65),
         similarityBoost: Number(fd.get('similarityBoost') ?? 0.8)
       };
-      store.setDraft({ voicePreset: defaultVoice.voiceId });
+      store.setDraft('voicePreset', defaultVoice.voiceId);
+      const nextSettings = { ...(state.db?.settings || {}), defaultVoice };
       try {
         if (typeof api.updateSettings === 'function') {
           const updated = await api.updateSettings({ defaultVoice });
-          if (updated && typeof updated === 'object') store.setDb({ settings: updated });
+          if (updated && typeof updated === 'object') {
+            applySettingsToStore(store, state, updated.settings || { ...nextSettings, ...updated });
+          }
         } else {
-          store.setDb({ settings: { ...(state.db?.settings || {}), defaultVoice } });
+          applySettingsToStore(store, state, nextSettings);
         }
-        handlers.notify?.('Zapisano gÅos domyÅlny.');
+        handlers.notify?.('Zapisano głos domyślny.');
       } catch (err) {
-        handlers.notify?.(`BÅÄd zapisu gÅosu: ${err.message || 'sprÃ³buj ponownie'}`);
+        handlers.notify?.(`Błąd zapisu głosu: ${err.message || 'spróbuj ponownie'}`);
       }
       handlers.rerender?.();
     });
@@ -233,25 +254,34 @@ export function renderSettingsView(container, state, api, store, voices, handler
   integForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(integForm);
+    const instagramConnected = Boolean(integForm.querySelector('[name="instagramConnected"]')?.checked);
+    const facebookConnected = Boolean(integForm.querySelector('[name="facebookConnected"]')?.checked);
+    const metaConnected = Boolean(integForm.querySelector('[name="metaConnected"]')?.checked) || (instagramConnected && facebookConnected);
+
     const integrations = {
       metaPageName: String(fd.get('metaPageName') || '').trim(),
       metaAccountId: String(fd.get('metaAccountId') || '').trim(),
       openaiModel: String(fd.get('openaiModel') || 'gpt-4o-mini').trim(),
       webhookUrl: String(fd.get('webhookUrl') || '').trim(),
-      metaConnected: Boolean(integForm.querySelector('[name="metaConnected"]')?.checked),
+      instagramConnected,
+      facebookConnected,
+      metaConnected,
       openaiConnected: Boolean(integForm.querySelector('[name="openaiConnected"]')?.checked),
       elevenlabsConnected: Boolean(integForm.querySelector('[name="elevenlabsConnected"]')?.checked)
     };
+    const nextSettings = { ...(state.db?.settings || {}), integrations };
     try {
       if (typeof api.updateSettings === 'function') {
         const updated = await api.updateSettings({ integrations });
-        if (updated && typeof updated === 'object') store.setDb({ settings: updated });
+        if (updated && typeof updated === 'object') {
+          applySettingsToStore(store, state, updated.settings || { ...nextSettings, ...updated });
+        }
       } else {
-        store.setDb({ settings: { ...(state.db?.settings || {}), integrations } });
+        applySettingsToStore(store, state, nextSettings);
       }
       handlers.notify?.('Zapisano integracje.');
     } catch (err) {
-      handlers.notify?.(`BÅÄd zapisu integracji: ${err.message || 'sprÃ³buj ponownie'}`);
+      handlers.notify?.(`Błąd zapisu integracji: ${err.message || 'spróbuj ponownie'}`);
     }
     handlers.rerender?.();
   });
@@ -267,16 +297,19 @@ export function renderSettingsView(container, state, api, store, voices, handler
       vatRate: Number(fd.get('vatRate') ?? 23),
       autoFlagInvoices: Boolean(accForm.querySelector('[name="autoFlagInvoices"]')?.checked)
     };
+    const nextSettings = { ...(state.db?.settings || {}), accounting };
     try {
       if (typeof api.updateSettings === 'function') {
         const updated = await api.updateSettings({ accounting });
-        if (updated && typeof updated === 'object') store.setDb({ settings: updated });
+        if (updated && typeof updated === 'object') {
+          applySettingsToStore(store, state, updated.settings || { ...nextSettings, ...updated });
+        }
       } else {
-        store.setDb({ settings: { ...(state.db?.settings || {}), accounting } });
+        applySettingsToStore(store, state, nextSettings);
       }
-      handlers.notify?.('Zapisano ustawienia ksiÄgowoÅci.');
+      handlers.notify?.('Zapisano ustawienia księgowości.');
     } catch (err) {
-      handlers.notify?.(`BÅÄd zapisu ksiÄgowoÅci: ${err.message || 'sprÃ³buj ponownie'}`);
+      handlers.notify?.(`Błąd zapisu księgowości: ${err.message || 'spróbuj ponownie'}`);
     }
     handlers.rerender?.();
   });
@@ -285,12 +318,9 @@ export function renderSettingsView(container, state, api, store, voices, handler
     try {
       localStorage.removeItem('studiopro_pl_state_v3');
     } catch {}
-    store.setDraft({
-      voicePreset: 'pl_female',
-      endSlideLayout: undefined,
-      reviewDrafts: {},
-      humanTasks: []
-    });
+    store.setDraft('voicePreset', 'pl_female');
+    store.setDraft('reviewDrafts', {});
+    store.setDraft('humanTasks', []);
     handlers.notify?.('Wyczyszczono lokalne szkice.');
     handlers.rerender?.();
   });
