@@ -47,11 +47,28 @@ function createMediaService(rootDir) {
         args,
         { maxBuffer: 10 * 1024 * 1024 },
         (err, stdout, stderr) => {
-          if (err) reject(new Error(stderr || err.message));
-          else resolve(stdout);
+          if (err) {
+            if (err.code === 'ENOENT') {
+              reject(new Error(`Brak wymaganego narzędzia: ${cmd}`));
+              return;
+            }
+            reject(new Error((stderr || err.message || '').trim() || `Błąd: ${cmd}`));
+          } else {
+            resolve(stdout);
+          }
         }
       );
     });
+  }
+
+  async function isBinaryAvailable(cmd) {
+    try {
+      await execCmd(cmd, ['--version']);
+      return true;
+    } catch (e) {
+      if (String(e?.message || '').includes('Brak wymaganego narzędzia:')) return false;
+      return true;
+    }
   }
 
   function listMusicFiles() {
@@ -64,6 +81,7 @@ function createMediaService(rootDir) {
 
   async function ensureDefaultMusic() {
     if (listMusicFiles().length) return;
+    if (!(await isBinaryAvailable('ffmpeg'))) return;
 
     for (const track of FREE_MUSIC_TRACKS) {
       const out = path.join(dirs.musicDir, track.file);
@@ -119,31 +137,47 @@ function createMediaService(rootDir) {
             piperBin,
             ['--model', piperModel, '--output_file', outWavPath],
             (err, _, stderr) => {
-              if (err) reject(new Error(stderr || err.message));
-              else resolve();
+              if (err) {
+                if (err.code === 'ENOENT') reject(new Error(`Brak wymaganego narzędzia: ${piperBin}`));
+                else reject(new Error((stderr || err.message || '').trim()));
+              } else {
+                resolve();
+              }
             }
           );
+          proc.on('error', (err) => {
+            if (err.code === 'ENOENT') reject(new Error(`Brak wymaganego narzędzia: ${piperBin}`));
+            else reject(err);
+          });
           proc.stdin.write(clean);
           proc.stdin.end();
         });
         if (fs.existsSync(outWavPath) && fs.statSync(outWavPath).size > 0) return;
       } catch {
-        // Fallback to espeak-ng when Piper is not installed in container
+        // Fallback to espeak-ng when Piper is not installed or fails
       }
+    }
+
+    if (!(await isBinaryAvailable('espeak-ng'))) {
+      throw new Error('TTS niedostępne: zainstaluj espeak-ng lub skonfiguruj Piper (PIPER_PL_MODEL).');
     }
 
     const preset = VOICE_PRESETS[voiceKey] || VOICE_PRESETS.pl_female;
     const rawWav = `${outWavPath}.raw.wav`;
     await execCmd('espeak-ng', ['-v', preset.voice, '-s', preset.speed, '-w', rawWav, clean]);
 
-    await execCmd('ffmpeg', [
-      '-y',
-      '-i',
-      rawWav,
-      '-af',
-      'highpass=f=90,lowpass=f=7500,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=11',
-      outWavPath
-    ]).catch(() => fs.copyFileSync(rawWav, outWavPath));
+    if (await isBinaryAvailable('ffmpeg')) {
+      await execCmd('ffmpeg', [
+        '-y',
+        '-i',
+        rawWav,
+        '-af',
+        'highpass=f=90,lowpass=f=7500,acompressor=threshold=-18dB:ratio=3:attack=10:release=120,loudnorm=I=-16:TP=-1.5:LRA=11',
+        outWavPath
+      ]).catch(() => fs.copyFileSync(rawWav, outWavPath));
+    } else {
+      fs.copyFileSync(rawWav, outWavPath);
+    }
 
     fs.rmSync(rawWav, { force: true });
   }
