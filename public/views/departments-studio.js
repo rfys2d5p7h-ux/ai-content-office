@@ -722,19 +722,21 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
     try {
       const fd = new FormData(e.target);
-      const uploadedVideo = fd.get('video');
-      const hasUploadedVideo = uploadedVideo && typeof uploadedVideo === 'object' && uploadedVideo.size > 0;
+      const inputFile = videoInput?.files?.[0] || null;
+      const fileToSend = pendingVideoFile || inputFile || null;
 
-      if (!hasUploadedVideo && pendingVideoFile) {
-        fd.set('video', pendingVideoFile, pendingVideoFile.name);
-      } else if (!hasUploadedVideo) {
-        handlers.notify?.('Wybierz plik wideo przed uruchomieniem.');
+      if (!fileToSend || fileToSend.size === 0) {
+        handlers.notify?.('Błąd: wybierz plik wideo jeszcze raz (iPhone).');
         return;
       }
 
-      const uploadedSlide = fd.get('endSlide');
-      if ((!uploadedSlide || (typeof uploadedSlide === 'object' && uploadedSlide.size === 0)) && pendingEndSlideFile) {
-        fd.set('endSlide', pendingEndSlideFile, pendingEndSlideFile.name);
+      fd.delete('video');
+      fd.append('video', fileToSend, fileToSend.name || 'video.mp4');
+
+      const slideToSend = pendingEndSlideFile || endSlideInput?.files?.[0] || null;
+      if (slideToSend && slideToSend.size > 0) {
+        fd.delete('endSlide');
+        fd.append('endSlide', slideToSend, slideToSend.name || 'end-slide.png');
       }
 
       const parsedTags = parseTagsInput(fd.get('suggestedTags'));
