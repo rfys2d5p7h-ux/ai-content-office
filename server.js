@@ -11,6 +11,9 @@ const { createMediaService, VOICE_PRESETS } = require('./media');
 const media = createMediaService(__dirname);
 const { dirs, tools, ensureDefaultMusic, getMusicOptions, pickRandomMusic, synthesizeSpeech } = media;
 
+const PORT = Number(process.env.PORT || 3000);
+const VAT_RATES = [23, 8, 5, 0];
+
 const app = express();
 app.use(express.json({ limit: '5mb' }));
 app.use('/uploads', express.static(dirs.uploadsDir));
@@ -66,6 +69,7 @@ const DEFAULT_DB = {
   errorLogs: [],
   sessions: [],
   scrumTasks: [],
+  invoices: [],
   departmentReports: { content: null, marketing: null, analytics: null, accounting: null }
 };
 
@@ -95,6 +99,11 @@ function loadDb() {
     parsed.errorLogs = Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [];
     parsed.sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
     parsed.scrumTasks = Array.isArray(parsed.scrumTasks) ? parsed.scrumTasks : [];
+    parsed.invoices = Array.isArray(parsed.invoices) ? parsed.invoices : [];
+    parsed.departmentReports = {
+      ...structuredClone(DEFAULT_DB.departmentReports),
+      ...(parsed.departmentReports && typeof parsed.departmentReports === 'object' ? parsed.departmentReports : {})
+    };
     return parsed;
   } catch {
     return structuredClone(DEFAULT_DB);
@@ -205,7 +214,7 @@ function localKeywordFallback(q) {
   return [
     base, `${base} opinie`, `${base} cena`, `${base} promocja`, `${base} warszawa`,
     `${base} polska`, `${base} nowoÅÄ`, `${base} sklep`, `${base} recenzja`, `${base} test`,
-    `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupiÄ ${base}`
+    `${base} ranking`, `${base} poradnik`, `${base} 2027`, `najlepszy ${base}`, `gdzie kupiÄ ${base}`
   ];
 }
 
@@ -344,6 +353,63 @@ function upsertContentApprovalScrumTask(session, decisionStatus) {
     });
   }
   return task;
+}
+
+function normalizeInvoiceRate(rate) {
+  const n = Number(rate);
+  return VAT_RATES.includes(n) ? n : 23;
+}
+
+function normalizeInvoiceNip(raw) {
+  return String(raw || '').replace(/[^0-9]/g, '').slice(0, 10);
+}
+
+function isValidInvoiceNip(nip) {
+  if (!/^\d{10}$/.test(nip)) return false;
+  const weights = [6, 5, 7, 2, 3, 4, 5, 6, 7];
+  const sum = weights.reduce((acc, w, i) => acc + w * Number(nip[i]), 0);
+  return sum % 11 === Number(nip[9]);
+}
+
+function parseInvoiceAmount(val, fallback = 0) {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  const cleaned = String(val || '')
+    .replace(/\s+/g, '')
+    .replace(',', '.')
+    .replace(/[^0-9.-]/g, '');
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function parseOcrInvoicePayload(body = {}) {
+  const text = String(body.ocrText || body.rawText || '');
+  const nipMatch = text.match(/(?:NIP|VAT)[^0-9]{0,10}(\d[\d\s-]{8,13}\d)/i);
+  const numMatch = text.match(/(?:FV|FA|FAKTURA|NR)[^\w]{0,6}([A-Z0-9/_-]{3,24})/i);
+  const grossMatch = text.match(/(?:RAZEM|BRUTTO|TOTAL|DO ZAPÅATY)[^0-9]{0,12}(\d[\d\s.,]{1,12})/i);
+  const rateMatch = text.match(/\b(23|8|5|0)\s*%/);
+
+  const nip = normalizeInvoiceNip(body.nip || nipMatch?.[1] || '');
+  const vatRate = body.vatRate !== undefined ? normalizeInvoiceRate(body.vatRate) : normalizeInvoiceRate(rateMatch?.[1] || 23);
+  const gross = Math.max(0, parseInvoiceAmount(body.gross ?? body.amount ?? grossMatch?.[1], 0));
+  const net = Number((gross / (1 + vatRate / 100)).toFixed(2));
+  const vat = Number((gross - net).toFixed(2));
+  const nipValid = isValidInvoiceNip(nip);
+
+  return {
+    id: `inv_${uuidv4().slice(0, 8)}`,
+    number: String(body.number || numMatch?.[1] || `FV/${Date.now().toString().slice(-4)}`).trim(),
+    vendor: String(body.vendor || 'Kontrahent').trim() || 'Kontrahent',
+    nip,
+    nipValid,
+    issueDate: String(body.issueDate || new Date().toISOString().slice(0, 10)),
+    currency: 'PLN',
+    vatRate,
+    net,
+    vat,
+    gross: Number(gross.toFixed(2)),
+    status: nipValid && gross > 0 ? 'verified' : 'needs_attention',
+    createdAt: new Date().toISOString()
+  };
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
@@ -670,8 +736,10 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     session.status = 'published';
     session.publishedAt = new Date().toISOString();
     session.approvedForPublish = true;
+    upsertContentApprovalScrumTask(session, 'published');
     if (accW) {
       await runWorker(accW, {
+        invoices: db.invoices,
         sessionsCount: db.sessions.length,
         publishedCount: db.sessions.filter((x) => x.status === 'published').length
       });
@@ -692,6 +760,7 @@ app.post('/api/tasks/custom', async (req, res) => {
   await runWorker(worker, { title: req.body?.title || 'Zadanie', note: req.body?.note || '' }).catch(() => {});
 });
 
+// --- Scrum CRUD ---
 app.get('/api/scrum-tasks', (_, res) => {
   res.json({ tasks: db.scrumTasks || [] });
 });
@@ -811,22 +880,79 @@ app.delete('/api/scrum-tasks/:id', (req, res) => {
   const idx = (db.scrumTasks || []).findIndex((t) => t.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Nie znaleziono zadania' });
   const [removed] = db.scrumTasks.splice(idx, 1);
+  pushActivity('Scrum', `UsuniÄto zadanie Â«${removed.title}Â»`);
   schedulePersist();
   broadcast();
   res.json({ ok: true, deletedId: removed.id });
 });
 
-app.use((err, _, res, next) => {
-  if (!err) return next();
-  pushError('Upload/Server', err.message, err.stack || '');
-  broadcast();
-  res.status(400).json({ error: err.message || 'BÅÄd Å¼Ädania' });
+// --- Accounting / Invoices / OCR / Export ---
+app.get('/api/invoices', (_, res) => {
+  res.json({ invoices: db.invoices || [] });
 });
 
-wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } })));
+app.post('/api/invoices', (req, res) => {
+  const invoice = parseOcrInvoicePayload(req.body || {});
+  db.invoices.unshift(invoice);
+  pushActivity('KsiÄgowoÅÄ', `Dodano fakturÄ ${invoice.number} (${invoice.gross.toFixed(2)} PLN)`);
+  broadcast();
+  res.status(201).json(invoice);
+});
 
-const PORT = process.env.PORT || 3000;
-(async () => {
-  await ensureDefaultMusic().catch(() => {});
-  server.listen(PORT, '0.0.0.0', () => console.log(`StudioPro AI Office ready on port ${PORT}`));
-})();
+app.post('/api/invoices/ocr', async (req, res) => {
+  const invoice = parseOcrInvoicePayload(req.body || {});
+  db.invoices.unshift(invoice);
+
+  const accWorker = db.workers.find((w) => w.id === 'w-acc');
+  if (accWorker) {
+    await runWorker(accWorker, { invoices: db.invoices }).catch(() => {});
+  }
+  pushActivity('KsiÄgowoÅÄ', `OCR faktury ${invoice.number} (${invoice.gross.toFixed(2)} PLN)`);
+  broadcast();
+  res.status(201).json(invoice);
+});
+
+app.delete('/api/invoices/:id', (req, res) => {
+  const idx = (db.invoices || []).findIndex((x) => x.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Nie znaleziono faktury' });
+  const [removed] = db.invoices.splice(idx, 1);
+  pushActivity('KsiÄgowoÅÄ', `UsuniÄto fakturÄ ${removed.number}`);
+  broadcast();
+  res.json({ ok: true, deletedId: removed.id });
+});
+
+app.get('/api/invoices/export', (req, res) => {
+  const format = String(req.query?.format || 'csv').toLowerCase();
+  const invoices = Array.isArray(db.invoices) ? db.invoices : [];
+
+  if (format === 'json') {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="invoices.json"');
+    return res.send(JSON.stringify(invoices, null, 2));
+  }
+
+  const headers = [
+    'id', 'number', 'vendor', 'nip', 'nipValid', 'issueDate',
+    'vatRate', 'net', 'vat', 'gross', 'currency', 'status'
+  ];
+  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [
+    headers.join(','),
+    ...invoices.map((inv) => headers.map((h) => esc(inv[h])).join(','))
+  ];
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="invoices.csv"');
+  res.send(lines.join('\n'));
+});
+
+app.use((err, _req, res, _next) => {
+  pushError('Express', err?.message || 'Nieznany bÅÄd serwera', err?.stack || '');
+  broadcast();
+  res.status(err?.status || 500).json({ error: err?.message || 'BÅÄd serwera' });
+});
+
+ensureDefaultMusic?.();
+
+server.listen(PORT, () => {
+  console.log(`StudioPro server listening on http://localhost:${PORT}`);
+});
