@@ -482,6 +482,7 @@ const { api, store } = core;
 
 let voices = {};
 let bannerText = '';
+let bannerTimer = null;
 let sidebarOpen = false;
 let ws;
 let wsReconnectTimer = null;
@@ -502,13 +503,17 @@ function ensureBannerEl() {
 
 function setBanner(msg) {
   bannerText = msg || '';
+  if (bannerTimer) {
+    clearTimeout(bannerTimer);
+    bannerTimer = null;
+  }
   const el = ensureBannerEl();
   if (el) el.innerHTML = renderStatusBanner(bannerText);
   if (bannerText) {
-    setTimeout(() => {
+    bannerTimer = setTimeout(() => {
       bannerText = '';
       if (el) el.innerHTML = '';
-    }, 3500);
+    }, 7000);
   }
 }
 
@@ -571,6 +576,9 @@ function makeHandlers() {
         await api.publishSessionNow(id);
         setBanner('Opublikowano w Meta API.');
         await refreshState();
+      } catch (e) {
+        console.error(e);
+        setBanner(`Błąd: ${e?.message || 'Nie udało się opublikować.'}`);
       } finally {
         isSubmittingForm = false;
       }
@@ -581,6 +589,9 @@ function makeHandlers() {
         await api.refreshAnalytics();
         setBanner('Odświeżono statystyki.');
         await refreshState();
+      } catch (e) {
+        console.error(e);
+        setBanner(`Błąd: ${e?.message || 'Nie udało się odświeżyć statystyk.'}`);
       } finally {
         isSubmittingForm = false;
       }
