@@ -45,7 +45,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
       headline: saved.headline ?? cur.headline ?? cur.title ?? '',
       keywords: saved.keywords ?? cur.keywords ?? '',
       price: saved.price ?? cur.price ?? '',
-      endSlideText: saved.endSlideText ?? cur.endSlideText ?? 'SprawdÅº teraz!',
+      endSlideText: saved.endSlideText ?? cur.endSlideText ?? 'Sprawdź teraz!',
       textColor: saved.textColor ?? cur.textColor ?? '#ffffff',
       textBgColor: saved.textBgColor ?? cur.textBgColor ?? 'rgba(0,0,0,0.62)',
       voicePreset: saved.voicePreset ?? cur.voicePreset ?? 'pl_female',
@@ -72,7 +72,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
     const isBusy = status === 'compiling' || status === 'processing';
     const rendered = hasRenderedVariants(cur);
     const isFeed = activeSlide === 1;
-    const formatLabel = isFeed ? '720Ã900 (4:5) â W feedzie / Facebook' : '720Ã1280 (9:16) â Historia / Reels';
+    const formatLabel = isFeed ? '720×900 (4:5) — W feedzie / Facebook' : '720×1280 (9:16) — Historia / Reels';
     const videoUrl = isFeed ? getFeedUrl(cur) : getStoriesUrl(cur);
     const musicOptions = cur.musicOptions?.length ? cur.musicOptions : DEFAULT_MUSIC;
 
@@ -91,10 +91,10 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           <strong>${escapeHtml(formatLabel)}</strong>
           <div class="muted small-meta">
             Status: <span class="status-pill status-${escapeHtml(status)}">${escapeHtml(getStatusLabel(status))}</span>
-            Â· ${rendered ? 'Wariant wyrenderowany' : 'OryginaÅ (brak nowego pliku)'}
+            · ${rendered ? 'Wariant wyrenderowany' : 'Oryginał (brak nowego pliku)'}
           </div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm" data-close-modal>â</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-close-modal>✕</button>
       </div>
 
       ${isBusy ? `
@@ -106,13 +106,13 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
 
       ${status === 'rework' && lastError ? `
         <div class="card" style="background:var(--surface-2);border-left:3px solid #ef4444;">
-          <strong>Ostatni bÅÄd renderu</strong>
+          <strong>Ostatni błąd renderu</strong>
           <div class="muted small-meta" style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(lastError.message)}</div>
         </div>
       ` : ''}
 
       <div style="display:flex;justify-content:center;align-items:center;gap:10px;">
-        <button type="button" class="btn btn-sm" data-slide-prev>â</button>
+        <button type="button" class="btn btn-sm" data-slide-prev>←</button>
         <div class="phone-frame" data-phone-swipe>
           <div style="display:flex;justify-content:space-between;padding:6px 14px;font-size:11px;color:#d6d3eb;">
             <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
@@ -124,16 +124,16 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
           </div>
           <div class="phone-caption-box">
-            <div style="display:flex;justify-content:space-between;"><span>â¡  ð¬  â</span><span class="muted">${isFeed ? 'Feed / FB (4:5)' : 'Stories / Reels (9:16)'}</span></div>
+            <div style="display:flex;justify-content:space-between;"><span>♡  💬  ✈</span><span class="muted">${isFeed ? 'Feed / FB (4:5)' : 'Stories / Reels (9:16)'}</span></div>
             <div style="white-space:pre-wrap;word-break:break-word;"><strong>Opis posta:</strong> ${escapeHtml(d.caption || d.headline)}</div>
             <div class="muted">${escapeHtml(d.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
           </div>
         </div>
-        <button type="button" class="btn btn-sm" data-slide-next>â</button>
+        <button type="button" class="btn btn-sm" data-slide-next>→</button>
       </div>
 
       <div class="btn-row" style="justify-content:center;">
-        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve" ${submitting || isBusy ? 'disabled' : ''}>ZatwierdÅº</button>
+        <button type="button" class="btn btn-primary btn-sm" data-modal-decision="approve" ${submitting || isBusy ? 'disabled' : ''}>Zatwierdź</button>
         <button type="button" class="btn btn-sm" data-toggle-edit>${showEditPanel ? 'Ukryj poprawki' : 'Popraw'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-modal-decision="rework" ${submitting ? 'disabled' : ''}>Do poprawy</button>
       </div>
@@ -148,7 +148,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           </div>
           <div data-modal-grid>${gridWidget.html}</div>
           <div class="form-row-2">
-            <div><label class="field-label">NagÅÃ³wek</label><input class="input" data-ed="headline" value="${escapeHtml(d.headline)}" /></div>
+            <div><label class="field-label">Nagłówek</label><input class="input" data-ed="headline" value="${escapeHtml(d.headline)}" /></div>
             <div><label class="field-label">CTA</label><input class="input" data-ed="endSlideText" value="${escapeHtml(d.endSlideText)}" /></div>
           </div>
           <div class="form-row-2">
@@ -156,23 +156,23 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             <div><label class="field-label">Kolor tekstu</label><input type="color" class="input" style="padding:3px;height:36px;" data-ed="textColor" value="${escapeHtml(d.textColor)}" /></div>
           </div>
           <div class="form-row-2">
-            <div><label class="field-label">TÅo tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
-            <div><label class="field-label">Slajd koÅcowy (s)</label><input type="number" min="1" max="15" class="input" data-ed="endSlideSec" value="${d.endSlideSec}" /></div>
+            <div><label class="field-label">Tło tekstu</label><input class="input" data-ed="textBgColor" value="${escapeHtml(d.textBgColor)}" /></div>
+            <div><label class="field-label">Slajd końcowy (s)</label><input type="number" min="1" max="15" class="input" data-ed="endSlideSec" value="${d.endSlideSec}" /></div>
           </div>
           <div class="checks-row">
-            <label><input type="checkbox" data-ed-bool="muteOriginalAudio" ${d.muteOriginalAudio ? 'checked' : ''} /> UsuÅ oryginalny dÅºwiÄk wideo</label>
+            <label><input type="checkbox" data-ed-bool="muteOriginalAudio" ${d.muteOriginalAudio ? 'checked' : ''} /> Usuń oryginalny dźwięk wideo</label>
             <label><input type="checkbox" data-ed-bool="musicEnabled" ${d.musicEnabled ? 'checked' : ''} /> Muzyka w tle</label>
           </div>
           <div><label class="field-label">Muzyka</label><select class="input" data-ed="musicUrl">${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${d.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('')}</select></div>
           <div class="form-row-2">
-            <div><label class="field-label">SÅowa kluczowe</label><input class="input" data-ed="keywords" value="${escapeHtml(d.keywords)}" /></div>
-            <div><label class="field-label">OdÅoÅ¼ona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
+            <div><label class="field-label">Słowa kluczowe</label><input class="input" data-ed="keywords" value="${escapeHtml(d.keywords)}" /></div>
+            <div><label class="field-label">Odłożona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
           </div>
-          <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj sÅÃ³w kluczowych w sieci</button></div>
-          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} Ã</button>`).join('')}</div>
+          <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj słów kluczowych w sieci</button></div>
+          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('')}</div>
           <label class="field-label">Opis posta</label>
           <textarea rows="2" class="input" data-ed="caption">${escapeHtml(d.caption)}</textarea>
-          <label class="field-label">GÅos lektora</label>
+          <label class="field-label">Głos lektora</label>
           <select class="input" data-ed="voicePreset">${Object.entries(voices).map(([k, v]) => `<option value="${escapeHtml(k)}" ${d.voicePreset === k ? 'selected' : ''}>${escapeHtml(v.label || k)}</option>`).join('')}</select>
         </div>
       ` : ''}
@@ -233,11 +233,11 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           payload.suggestedTags = payload.tags;
           await api.submitSessionDecision(cur.id, payload);
           store.setDb(await api.getState());
-          onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'OdesÅano do poprawy.');
+          onUpdated?.(payload.decision === 'approve' ? 'Zatwierdzono i przekazano do Marketingu.' : 'Odesłano do poprawy.');
           close();
         } catch (err) {
           submitting = false;
-          onUpdated?.(`BÅÄd: ${err.message || 'Nie udaÅo siÄ zapisaÄ decyzji.'}`);
+          onUpdated?.(`Błąd: ${err.message || 'Nie udało się zapisać decyzji.'}`);
           paint();
         }
       });
