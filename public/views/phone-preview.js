@@ -30,7 +30,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
   if (!modal || !box || !session) return;
 
   activeSlide = 0;
-  showEditPanel = false;
+  showEditPanel = true;
   activeGridSlot = 'title';
   let submitting = false;
 
@@ -91,7 +91,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
           <strong>${escapeHtml(formatLabel)}</strong>
           <div class="muted small-meta">
             Status: <span class="status-pill status-${escapeHtml(status)}">${escapeHtml(getStatusLabel(status))}</span>
-            · ${rendered ? 'Wariant wyrenderowany' : 'Oryginał (brak nowego pliku)'}
+            · ${rendered ? 'Wariant wyrenderowany' : 'Oryginał / podgląd roboczy'}
           </div>
         </div>
         <button type="button" class="btn btn-ghost btn-sm" data-close-modal>✕</button>
@@ -118,15 +118,15 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             <span>9:41</span><span><strong>Instagram</strong></span><span>5G</span>
           </div>
           <div class="phone-screen-modal" style="position:relative;aspect-ratio:${isFeed ? '4/5' : '9/16'};background:#000;overflow:hidden;">
-            ${videoUrl ? `<video src="${escapeHtml(videoUrl)}" controls playsinline style="width:100%;height:100%;object-fit:contain;object-position:center;background:#000;"></video>` : '<div class="muted" style="padding:16px;">Brak pliku wideo</div>'}
-            <div style="position:absolute;max-width:84%;padding:4px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.title)}">${escapeHtml(d.headline)}</div>
-            ${d.price ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.price)}">${escapeHtml(d.price)}</div>` : ''}
-            ${d.endSlideText ? `<div style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
+            ${videoUrl ? `<video src="${escapeHtml(videoUrl)}" controls playsinline style="width:100%;height:100%;object-fit:contain;object-position:center;background:#000;"></video>` : '<div class="muted" style="padding:16px;">Brak pliku wideo (podgląd roboczej planszy)</div>'}
+            <div data-preview-headline style="position:absolute;max-width:84%;padding:4px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:12px;pointer-events:none;${posStyle(d.endSlideLayout.title)}">${escapeHtml(d.headline)}</div>
+            ${d.price ? `<div data-preview-price style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.price)}">${escapeHtml(d.price)}</div>` : ''}
+            ${d.endSlideText ? `<div data-preview-cta style="position:absolute;max-width:84%;padding:3px 8px;border-radius:6px;background:${escapeHtml(d.textBgColor)};color:${escapeHtml(d.textColor)};font-weight:700;font-size:11px;pointer-events:none;${posStyle(d.endSlideLayout.cta)}">${escapeHtml(d.endSlideText)}</div>` : ''}
           </div>
           <div class="phone-caption-box">
             <div style="display:flex;justify-content:space-between;"><span>♡  💬  ✈</span><span class="muted">${isFeed ? 'Feed / FB (4:5)' : 'Stories / Reels (9:16)'}</span></div>
-            <div style="white-space:pre-wrap;word-break:break-word;"><strong>Opis posta:</strong> ${escapeHtml(d.caption || d.headline)}</div>
-            <div class="muted">${escapeHtml(d.tags.map((t) => `#${t.replace(/\s+/g, '')}`).join(' '))}</div>
+            <div data-preview-caption style="white-space:pre-wrap;word-break:break-word;"><strong>Opis posta:</strong> ${escapeHtml(d.caption || d.headline)}</div>
+            <div class="muted" data-preview-tags>${escapeHtml(d.tags.map((t) => `#${String(t).replace(/\s+/g, '')}`).join(' '))}</div>
           </div>
         </div>
         <button type="button" class="btn btn-sm" data-slide-next>→</button>
@@ -169,7 +169,7 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
             <div><label class="field-label">Odłożona publikacja</label><input type="datetime-local" class="input" data-ed="publishAt" value="${escapeHtml(d.publishAt)}" /></div>
           </div>
           <div class="btn-row"><button type="button" class="btn btn-sm" data-fetch-kw>Szukaj słów kluczowych w sieci</button></div>
-          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(t.replace(/\s+/g, ''))} ×</button>`).join('')}</div>
+          <div class="tags-wrap">${d.tags.map((t) => `<button type="button" class="tag-chip" data-rm-tag="${escapeHtml(t)}">#${escapeHtml(String(t).replace(/\s+/g, ''))} ×</button>`).join('')}</div>
           <label class="field-label">Opis posta</label>
           <textarea rows="2" class="input" data-ed="caption">${escapeHtml(d.caption)}</textarea>
           <label class="field-label">Głos lektora</label>
@@ -198,7 +198,33 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
 
     box.querySelectorAll('[data-ed]').forEach((el) => {
       el.addEventListener('input', () => {
-        store.setReviewDraft(cur.id, { [el.dataset.ed]: el.dataset.ed === 'endSlideSec' ? Number(el.value) || 4 : el.value }, true);
+        const key = el.dataset.ed;
+        const val = key === 'endSlideSec' ? Number(el.value) || 4 : el.value;
+        store.setReviewDraft(cur.id, { [key]: val }, true);
+
+        const nextDraft = getDraft(cur);
+        const hEl = box.querySelector('[data-preview-headline]');
+        if (hEl) {
+          hEl.textContent = nextDraft.headline;
+          hEl.style.color = nextDraft.textColor;
+          hEl.style.background = nextDraft.textBgColor;
+        }
+        const pEl = box.querySelector('[data-preview-price]');
+        if (pEl) {
+          pEl.textContent = nextDraft.price;
+          pEl.style.color = nextDraft.textColor;
+          pEl.style.background = nextDraft.textBgColor;
+        }
+        const cEl = box.querySelector('[data-preview-cta]');
+        if (cEl) {
+          cEl.textContent = nextDraft.endSlideText;
+          cEl.style.color = nextDraft.textColor;
+          cEl.style.background = nextDraft.textBgColor;
+        }
+        const capEl = box.querySelector('[data-preview-caption]');
+        if (capEl) {
+          capEl.innerHTML = `<strong>Opis posta:</strong> ${escapeHtml(nextDraft.caption || nextDraft.headline)}`;
+        }
       });
     });
 
@@ -217,9 +243,14 @@ export function openPhonePreview(session, store, api, voices = {}, onUpdated) {
     });
 
     box.querySelector('[data-fetch-kw]')?.addEventListener('click', async () => {
-      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(getDraft(cur).headline)}`).then((r) => r.json()).catch(() => ({ primary: [], extra: [] }));
-      const tags = [...new Set([...(res.primary || []), ...(d.tags || [])])].slice(0, 12);
-      store.setReviewDraft(cur.id, { keywords: (res.primary || []).join(', '), tags });
+      const currentDraft = getDraft(cur);
+      const res = await fetch(`/api/keywords/suggest?q=${encodeURIComponent(currentDraft.headline)}`)
+        .then((r) => r.json())
+        .catch(() => ({ primary: [], extra: [] }));
+      const tags = [...new Set([...(res.primary || []), ...(currentDraft.tags || [])])].slice(0, 12);
+      const nextKeywords = (res.primary || []).join(', ');
+      const nextCaption = currentDraft.caption || `${currentDraft.headline}${nextKeywords ? ` — ${nextKeywords}` : ''}`.trim();
+      store.setReviewDraft(cur.id, { keywords: nextKeywords, tags, caption: nextCaption });
       paint();
     });
 
