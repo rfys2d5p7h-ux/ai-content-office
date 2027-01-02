@@ -9,7 +9,7 @@ import {
   hasRenderedVariants,
   normalizeLayout,
   renderGrid3x3
-} from '../core/ui-core.js';
+} from '../app.js';
 
 let activeSlide = 0;
 let showEditPanel = false;
