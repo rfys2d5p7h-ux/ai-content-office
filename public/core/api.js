@@ -83,6 +83,32 @@ export function createApi(baseUrl = '') {
         body: JSON.stringify({ tasks })
       });
     },
+    getInvoices() {
+      return request('/api/invoices');
+    },
+    createInvoice(payload) {
+      return request('/api/invoices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    },
+    parseInvoiceOcr(payload) {
+      return request('/api/invoices/ocr', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+    },
+    deleteInvoice(id) {
+      return request(`/api/invoices/${encodeURIComponent(id)}`, {
+        method: 'DELETE'
+      });
+    },
+    getInvoicesExportUrl(format = 'csv') {
+      const fmt = format === 'json' ? 'json' : 'csv';
+      return `${prefix}/api/invoices/export?format=${encodeURIComponent(fmt)}`;
+    },
     updateSettings(patch) {
       return request('/api/settings', {
         method: 'PATCH',
