@@ -91,7 +91,7 @@ function makeHandlers() {
     },
     async refreshAnalytics() {
       await api.refreshAnalytics();
-      setBanner('OdÅwieÅ¼ono statystyki.');
+      setBanner('Odświeżono statystyki.');
       await refreshState();
     },
     rerender: render,
@@ -235,7 +235,7 @@ async function init() {
     const v = voiceRes.value;
     voices = v?.voices && typeof v.voices === 'object' ? v.voices : (v || {});
   } else {
-    voices = { pl_female: { label: 'PL Kobieta' }, pl_male: { label: 'PL MÄÅ¼czyzna' } };
+    voices = { pl_female: { label: 'PL Kobieta' }, pl_male: { label: 'PL Mężczyzna' } };
   }
 
   const musicOpts = store.getState().db.musicOptions || DEFAULT_MUSIC;
