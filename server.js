@@ -38,6 +38,18 @@ const upload = multer({
   }
 });
 
+const invoiceUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_, __, cb) => cb(null, dirs.uploadsDir),
+    filename: (_, file, cb) => cb(null, `inv-${Date.now()}-${sanitizeFilename(file.originalname)}`)
+  }),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+  fileFilter: (_, file, cb) => {
+    const ok = /^(image\/|application\/pdf$)/.test(file.mimetype || '');
+    cb(ok ? null : new Error('Dozwolone tylko pliki PDF lub obrazy'), ok);
+  }
+});
+
 const DEFAULT_END_LAYOUT = {
   title: { row: 0, col: 1 },
   price: { row: 1, col: 1 },
@@ -46,20 +58,20 @@ const DEFAULT_END_LAYOUT = {
 
 const DEFAULT_DB = {
   departments: [
-    { id: 'content', name: 'Tworzenie treÅci', color: '#7c3aed' },
+    { id: 'content', name: 'Tworzenie treści', color: '#7c3aed' },
     { id: 'marketing', name: 'Marketing', color: '#10b981' },
     { id: 'analytics', name: 'Analiza', color: '#3b82f6' },
-    { id: 'accounting', name: 'KsiÄgowoÅÄ', color: '#f59e0b' }
+    { id: 'accounting', name: 'Księgowość', color: '#f59e0b' }
   ],
   workers: [
-    { id: 'w-copy', name: 'Tworzenie treÅci â¢ Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-video', name: 'Tworzenie treÅci â¢ Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-slide', name: 'Tworzenie treÅci â¢ Pokaz slajdÃ³w', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-content-ana', name: 'Tworzenie treÅci â¢ Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie dziaÅu', lastReport: null },
-    { id: 'w-mkt', name: 'Marketing â¢ Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-ana', name: 'Analiza â¢ Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-acc', name: 'KsiÄgowoÅÄ â¢ Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-custom', name: 'Zadania wÅasne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania wÅasne', lastReport: null }
+    { id: 'w-copy', name: 'Tworzenie treści • Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-video', name: 'Tworzenie treści • Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-slide', name: 'Tworzenie treści • Pokaz slajdów', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-content-ana', name: 'Tworzenie treści • Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
+    { id: 'w-mkt', name: 'Marketing • Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-ana', name: 'Analiza • Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-acc', name: 'Księgowość • Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-custom', name: 'Zadania własne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
   ],
   integrations: {
     googleAds: { connected: false, accountId: '', updatedAt: null },
@@ -78,7 +90,7 @@ const activeSessionLocks = new Set();
 
 function loadDb() {
   if (process.env.RESET_DB === '1' || !fs.existsSync(dirs.dbFile)) {
-    fs.writeFileSync(dirs.dbFile, JSON.stringify(DEFAULT_DB, null, 2));
+    fs.writeFileSync(dirs.dbFile, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
     return structuredClone(DEFAULT_DB);
   }
   try {
@@ -162,7 +174,7 @@ function pushError(source, message, details = '') {
     id: uuidv4(),
     at: new Date().toISOString(),
     source,
-    message: String(message || 'Nieznany bÅÄd'),
+    message: String(message || 'Nieznany błąd'),
     details: String(details || '').slice(0, 2000)
   });
   db.errorLogs = db.errorLogs.slice(0, 80);
@@ -213,20 +225,20 @@ function localKeywordFallback(q) {
   const base = String(q || 'produkt').trim();
   return [
     base, `${base} opinie`, `${base} cena`, `${base} promocja`, `${base} warszawa`,
-    `${base} polska`, `${base} nowoÅÄ`, `${base} sklep`, `${base} recenzja`, `${base} test`,
-    `${base} ranking`, `${base} poradnik`, `${base} 2027`, `najlepszy ${base}`, `gdzie kupiÄ ${base}`
+    `${base} polska`, `${base} nowość`, `${base} sklep`, `${base} recenzja`, `${base} test`,
+    `${base} ranking`, `${base} poradnik`, `${base} 2027`, `najlepszy ${base}`, `gdzie kupić ${base}`
   ];
 }
 
 async function runWorker(worker, payload = {}) {
   const dept = db.departments.find((d) => d.id === worker.departmentId);
-  const deptName = dept?.name || 'DziaÅ';
+  const deptName = dept?.name || 'Dział';
   const taskTitle = payload.headline || payload.title || 'Zadanie';
 
   worker.status = 'working';
   worker.progress = 15;
   worker.lastLog = taskTitle;
-  pushActivity(deptName, `${deptName}: przetwarzanie Â«${taskTitle}Â»`);
+  pushActivity(deptName, `${deptName}: przetwarzanie «${taskTitle}»`);
   broadcast();
 
   const ctx = {
@@ -241,7 +253,7 @@ async function runWorker(worker, payload = {}) {
     if (!fs.existsSync(scriptPath)) {
       worker.status = 'idle';
       worker.progress = 100;
-      worker.lastLog = 'PominiÄto (brak skryptu workera)';
+      worker.lastLog = 'Pominięto (brak skryptu workera)';
       broadcast();
       return {};
     }
@@ -262,7 +274,7 @@ async function runWorker(worker, payload = {}) {
     worker.status = 'error';
     worker.lastLog = e.message;
     pushError(deptName, e.message, e.stack || '');
-    pushActivity(deptName, `${deptName} â bÅÄd: ${e.message}`);
+    pushActivity(deptName, `${deptName} — błąd: ${e.message}`);
     broadcast();
     throw e;
   }
@@ -325,7 +337,7 @@ function upsertContentApprovalScrumTask(session, decisionStatus) {
       id: `scrum-content-${session.id}`,
       kind: 'content_approval',
       sessionId: session.id,
-      title: session.headline || 'MateriaÅ do akceptacji',
+      title: session.headline || 'Materiał do akceptacji',
       description: session.caption || '',
       color: mappedColor,
       status: mappedStatus,
@@ -381,33 +393,86 @@ function parseInvoiceAmount(val, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
-function parseOcrInvoicePayload(body = {}) {
-  const text = String(body.ocrText || body.rawText || '');
-  const nipMatch = text.match(/(?:NIP|VAT)[^0-9]{0,10}(\d[\d\s-]{8,13}\d)/i);
-  const numMatch = text.match(/(?:FV|FA|FAKTURA|NR)[^\w]{0,6}([A-Z0-9/_-]{3,24})/i);
-  const grossMatch = text.match(/(?:RAZEM|BRUTTO|TOTAL|DO ZAPÅATY)[^0-9]{0,12}(\d[\d\s.,]{1,12})/i);
-  const rateMatch = text.match(/\b(23|8|5|0)\s*%/);
+function extractNipsFromText(text) {
+  const matches = [];
+  const regex = /(?:NIP|VAT)?[^0-9]{0,12}(\d[\d\s-]{8,13}\d)/gi;
+  let m;
+  while ((m = regex.exec(String(text || ''))) !== null) {
+    const clean = normalizeInvoiceNip(m[1]);
+    if (clean.length === 10 && !matches.includes(clean)) matches.push(clean);
+  }
+  return matches;
+}
 
-  const nip = normalizeInvoiceNip(body.nip || nipMatch?.[1] || '');
+function parseOcrInvoicePayload(body = {}, file = null) {
+  const text = String(body.ocrText || body.rawText || '');
+  const docType = ['receipt', 'scik', 'paragon'].includes(String(body.docType || '').toLowerCase())
+    ? 'receipt'
+    : 'invoice';
+
+  const nipsInText = extractNipsFromText(text);
+  const sellerNip = normalizeInvoiceNip(body.sellerNip || body.nip || nipsInText[0] || '');
+  const buyerNip = normalizeInvoiceNip(body.buyerNip || nipsInText[1] || '');
+  const sellerNipValid = isValidInvoiceNip(sellerNip);
+  const buyerNipValid = buyerNip ? isValidInvoiceNip(buyerNip) : false;
+
+  const numMatch = text.match(/(?:FV|FA|FAKTURA|PARAGON|NR)[^\w]{0,6}([A-Z0-9/_-]{3,24})/i);
+  const grossMatch = text.match(/(?:RAZEM|BRUTTO|TOTAL|DO ZAPŁATY|SUMA)[^0-9]{0,12}(\d[\d\s.,]{1,12})/i);
+  const rateMatch = text.match(/\b(23|8|5|0)\s*%/);
+  const qtyMatch = text.match(/(?:ILOŚĆ|ILOSC|QTY|SZT)[^0-9]{0,8}(\d+(?:[.,]\d+)?)/i);
+
   const vatRate = body.vatRate !== undefined ? normalizeInvoiceRate(body.vatRate) : normalizeInvoiceRate(rateMatch?.[1] || 23);
   const gross = Math.max(0, parseInvoiceAmount(body.gross ?? body.amount ?? grossMatch?.[1], 0));
-  const net = Number((gross / (1 + vatRate / 100)).toFixed(2));
-  const vat = Number((gross - net).toFixed(2));
-  const nipValid = isValidInvoiceNip(nip);
+  const net = body.net !== undefined ? Math.max(0, parseInvoiceAmount(body.net, 0)) : Number((gross / (1 + vatRate / 100)).toFixed(2));
+  const vat = body.vat !== undefined ? Math.max(0, parseInvoiceAmount(body.vat, 0)) : Number((gross - net).toFixed(2));
+
+  let items = [];
+  if (Array.isArray(body.items)) {
+    items = body.items;
+  } else if (typeof body.items === 'string' && body.items.trim()) {
+    try { items = JSON.parse(body.items); } catch { items = []; }
+  }
+
+  const quantity = Math.max(
+    1,
+    parseInvoiceAmount(
+      body.quantity ??
+        qtyMatch?.[1] ??
+        (items.length ? items.reduce((s, it) => s + (Number(it?.qty) || 1), 0) : 1),
+      1
+    )
+  );
+
+  const sellerName = String(body.sellerName || body.vendor || 'Sprzedawca').trim() || 'Sprzedawca';
+  const buyerName = String(body.buyerName || body.buyer || '').trim();
+  const hasFile = Boolean(file);
+  const verified = (sellerNipValid || docType === 'receipt') && gross > 0;
 
   return {
     id: `inv_${uuidv4().slice(0, 8)}`,
-    number: String(body.number || numMatch?.[1] || `FV/${Date.now().toString().slice(-4)}`).trim(),
-    vendor: String(body.vendor || 'Kontrahent').trim() || 'Kontrahent',
-    nip,
-    nipValid,
+    docType,
+    number: String(body.number || numMatch?.[1] || `${docType === 'receipt' ? 'PAR' : 'FV'}/${Date.now().toString().slice(-4)}`).trim(),
+    vendor: sellerName,
+    sellerName,
+    buyerName,
+    nip: sellerNip,
+    nipValid: sellerNipValid,
+    sellerNip,
+    sellerNipValid,
+    buyerNip,
+    buyerNipValid,
+    quantity,
+    items,
     issueDate: String(body.issueDate || new Date().toISOString().slice(0, 10)),
-    currency: 'PLN',
+    currency: String(body.currency || 'PLN').toUpperCase(),
     vatRate,
-    net,
-    vat,
+    net: Number(net.toFixed(2)),
+    vat: Number(vat.toFixed(2)),
     gross: Number(gross.toFixed(2)),
-    status: nipValid && gross > 0 ? 'verified' : 'needs_attention',
+    fileUrl: hasFile ? `/uploads/${file.filename}` : (body.fileUrl || null),
+    fileName: hasFile ? file.originalname : (body.fileName || null),
+    mimeType: hasFile ? file.mimetype : (body.mimeType || null),
+    status: verified ? 'verified' : 'needs_attention',
     createdAt: new Date().toISOString()
   };
 }
@@ -463,7 +528,7 @@ app.post('/api/analytics/refresh', async (_, res) => {
       };
     }
   }
-  pushActivity('Analiza', `OdÅwieÅ¼ono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
+  pushActivity('Analiza', `Odświeżono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
   await refreshContentAnalytics();
   broadcast();
   res.json({ ok: true, updated, totalPublished: published.length, sessions: db.sessions });
@@ -481,7 +546,7 @@ app.post('/api/integrations/:provider/connect', (req, res) => {
   }
   integrationSecrets[provider] = apiKey;
   db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `PoÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
+  pushActivity('Marketing', `Połączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -491,7 +556,7 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
   if (!['googleAds', 'meta'].includes(provider)) return res.status(400).json({ error: 'Nieznany dostawca' });
   integrationSecrets[provider] = '';
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `RozÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
+  pushActivity('Marketing', `Rozłączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -500,7 +565,7 @@ app.post('/api/tts', async (req, res) => {
   try {
     const file = `tts-${Date.now()}.wav`;
     const full = path.join(dirs.outputsDir, file);
-    await synthesizeSpeech(req.body?.text || 'PodglÄd lektora', full, req.body?.voice || 'pl_female');
+    await synthesizeSpeech(req.body?.text || 'Podgląd lektora', full, req.body?.voice || 'pl_female');
     res.json({ url: `/outputs/${file}` });
   } catch (e) {
     pushError('TTS', e.message, e.stack || '');
@@ -559,7 +624,7 @@ app.post(
     };
 
     db.sessions.unshift(session);
-    pushActivity('Tworzenie treÅci', `Uruchomiono wideo Â«${session.headline}Â»`);
+    pushActivity('Tworzenie treści', `Uruchomiono wideo «${session.headline}»`);
     broadcast();
     res.json(session);
 
@@ -579,7 +644,7 @@ app.post(
 
 app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res) => {
   const files = req.files || [];
-  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjÄcia' });
+  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjęcia' });
   const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
   const musicOptions = getMusicOptions();
   const musicEnabled = req.body.musicEnabled !== 'false';
@@ -595,8 +660,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     id: uuidv4(),
     departmentId: 'content',
     mode: 'slideshow',
-    title: req.body.title || 'Pokaz slajdÃ³w',
-    headline: req.body.title || 'Pokaz slajdÃ³w',
+    title: req.body.title || 'Pokaz slajdów',
+    headline: req.body.title || 'Pokaz slajdów',
     caption: req.body.caption || '',
     keywords: req.body.keywords || '',
     suggestedTags,
@@ -623,7 +688,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
   };
 
   db.sessions.unshift(session);
-  pushActivity('Tworzenie treÅci', `Uruchomiono pokaz slajdÃ³w Â«${session.headline}Â»`);
+  pushActivity('Tworzenie treści', `Uruchomiono pokaz slajdów «${session.headline}»`);
   broadcast();
   res.json(session);
 
@@ -653,7 +718,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
   if (activeSessionLocks.has(session.id)) {
-    return res.status(409).json({ error: 'Sesja jest wÅaÅnie przetwarzana' });
+    return res.status(409).json({ error: 'Sesja jest właśnie przetwarzana' });
   }
 
   const {
@@ -686,7 +751,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     session.status = 'rework';
     session.approvedForPublish = false;
     upsertContentApprovalScrumTask(session, 'rework');
-    pushActivity('Akceptacje', `Sesja Â«${session.headline}Â» odesÅana do poprawy`);
+    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
     schedulePersist();
     broadcast();
     return res.json(session);
@@ -698,7 +763,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
     session.status = 'compiling';
     session.approvedForPublish = true;
     upsertContentApprovalScrumTask(session, 'pending_approval');
-    pushActivity('Akceptacje', `Zatwierdzono Â«${session.headline}Â» (do publikacji w Marketingu)`);
+    pushActivity('Akceptacje', `Zatwierdzono «${session.headline}» (do publikacji w Marketingu)`);
     schedulePersist();
     broadcast();
     res.json(session);
@@ -725,7 +790,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   }
 
   session.status = 'compiling';
-  pushActivity('Marketing', `Publikacja Â«${session.headline}Â»`);
+  pushActivity('Marketing', `Publikacja «${session.headline}»`);
   broadcast();
   res.json(session);
 
@@ -770,7 +835,7 @@ app.post('/api/scrum-tasks', (req, res) => {
   if (!title) return res.status(400).json({ error: 'Nazwa zadania jest wymagana' });
   const incomingId = String(req.body?.id || '').trim();
   if (incomingId && (db.scrumTasks || []).some((t) => t.id === incomingId)) {
-    return res.status(409).json({ error: 'Zadanie o takim ID juÅ¼ istnieje' });
+    return res.status(409).json({ error: 'Zadanie o takim ID już istnieje' });
   }
   const now = new Date().toISOString();
   const task = {
@@ -858,7 +923,7 @@ app.patch('/api/scrum-tasks/:id', (req, res) => {
   const prevColor = task.color;
   if (typeof req.body?.title === 'string') {
     const t = req.body.title.trim();
-    if (!t) return res.status(400).json({ error: 'Nazwa zadania nie moÅ¼e byÄ pusta' });
+    if (!t) return res.status(400).json({ error: 'Nazwa zadania nie może być pusta' });
     task.title = t;
   }
   if (typeof req.body?.description === 'string') task.description = req.body.description.trim();
@@ -880,7 +945,7 @@ app.delete('/api/scrum-tasks/:id', (req, res) => {
   const idx = (db.scrumTasks || []).findIndex((t) => t.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Nie znaleziono zadania' });
   const [removed] = db.scrumTasks.splice(idx, 1);
-  pushActivity('Scrum', `UsuniÄto zadanie Â«${removed.title}Â»`);
+  pushActivity('Scrum', `Usunięto zadanie «${removed.title}»`);
   schedulePersist();
   broadcast();
   res.json({ ok: true, deletedId: removed.id });
@@ -891,23 +956,44 @@ app.get('/api/invoices', (_, res) => {
   res.json({ invoices: db.invoices || [] });
 });
 
-app.post('/api/invoices', (req, res) => {
-  const invoice = parseOcrInvoicePayload(req.body || {});
+app.post('/api/invoices', invoiceUpload.single('file'), (req, res) => {
+  const invoice = parseOcrInvoicePayload(req.body || {}, req.file || null);
   db.invoices.unshift(invoice);
-  pushActivity('KsiÄgowoÅÄ', `Dodano fakturÄ ${invoice.number} (${invoice.gross.toFixed(2)} PLN)`);
+  pushActivity('Księgowość', `Dodano dokument ${invoice.number} (${invoice.gross.toFixed(2)} ${invoice.currency})`);
   broadcast();
   res.status(201).json(invoice);
 });
 
-app.post('/api/invoices/ocr', async (req, res) => {
-  const invoice = parseOcrInvoicePayload(req.body || {});
-  db.invoices.unshift(invoice);
+app.post('/api/invoices/ocr', invoiceUpload.single('file'), async (req, res) => {
+  const body = req.body || {};
+  const file = req.file || null;
 
   const accWorker = db.workers.find((w) => w.id === 'w-acc');
+  let workerOutput = null;
   if (accWorker) {
-    await runWorker(accWorker, { invoices: db.invoices }).catch(() => {});
+    workerOutput = await runWorker(accWorker, {
+      file: file ? {
+        path: file.path,
+        filename: file.filename,
+        originalname: file.originalname,
+        mimetype: file.mimetype,
+        url: `/uploads/${file.filename}`
+      } : null,
+      ocrText: body.ocrText || body.rawText || '',
+      docType: body.docType || 'invoice',
+      invoices: db.invoices
+    }).catch(() => null);
   }
-  pushActivity('KsiÄgowoÅÄ', `OCR faktury ${invoice.number} (${invoice.gross.toFixed(2)} PLN)`);
+
+  const mergedPayload = {
+    ...body,
+    ...(workerOutput?.invoice && typeof workerOutput.invoice === 'object' ? workerOutput.invoice : {}),
+    ocrText: workerOutput?.ocrText || body.ocrText || body.rawText || ''
+  };
+
+  const invoice = parseOcrInvoicePayload(mergedPayload, file);
+  db.invoices.unshift(invoice);
+  pushActivity('Księgowość', `OCR dokumentu ${invoice.number} (${invoice.gross.toFixed(2)} ${invoice.currency})`);
   broadcast();
   res.status(201).json(invoice);
 });
@@ -916,7 +1002,7 @@ app.delete('/api/invoices/:id', (req, res) => {
   const idx = (db.invoices || []).findIndex((x) => x.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Nie znaleziono faktury' });
   const [removed] = db.invoices.splice(idx, 1);
-  pushActivity('KsiÄgowoÅÄ', `UsuniÄto fakturÄ ${removed.number}`);
+  pushActivity('Księgowość', `Usunięto fakturę ${removed.number}`);
   broadcast();
   res.json({ ok: true, deletedId: removed.id });
 });
@@ -932,8 +1018,9 @@ app.get('/api/invoices/export', (req, res) => {
   }
 
   const headers = [
-    'id', 'number', 'vendor', 'nip', 'nipValid', 'issueDate',
-    'vatRate', 'net', 'vat', 'gross', 'currency', 'status'
+    'id', 'docType', 'number', 'sellerName', 'buyerName',
+    'sellerNip', 'sellerNipValid', 'buyerNip', 'buyerNipValid',
+    'quantity', 'issueDate', 'vatRate', 'net', 'vat', 'gross', 'currency', 'status'
   ];
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const lines = [
@@ -942,13 +1029,13 @@ app.get('/api/invoices/export', (req, res) => {
   ];
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="invoices.csv"');
-  res.send(lines.join('\n'));
+  res.send('\uFEFF' + lines.join('\n'));
 });
 
 app.use((err, _req, res, _next) => {
-  pushError('Express', err?.message || 'Nieznany bÅÄd serwera', err?.stack || '');
+  pushError('Express', err?.message || 'Nieznany błąd serwera', err?.stack || '');
   broadcast();
-  res.status(err?.status || 500).json({ error: err?.message || 'BÅÄd serwera' });
+  res.status(err?.status || 500).json({ error: err?.message || 'Błąd serwera' });
 });
 
 ensureDefaultMusic?.();
