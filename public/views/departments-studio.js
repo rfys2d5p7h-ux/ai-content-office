@@ -7,7 +7,7 @@ import {
   getStoriesUrl,
   normalizeLayout,
   renderGrid3x3
-} from '../core/ui-core.js';
+} from '../app.js';
 
 let activeVideoObjectUrl = null;
 let pendingVideoFile = null;
@@ -658,6 +658,8 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     });
   });
 
+  const mktForm = container.querySelector('[data-marketing-schedule-form]');
+  const mktErr = container.querySelector('[data-marketing-error]');
   const showMarketingError = (msg, showSettingsLink = false) => {
     if (!mktErr) return;
     mktErr.innerHTML = `
@@ -669,9 +671,6 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       handlers.openTab?.('settings');
     });
   };
-
-  const mktForm = container.querySelector('[data-marketing-schedule-form]');
-  const mktErr = container.querySelector('[data-marketing-error]');
   mktForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(mktForm);
