@@ -81,10 +81,20 @@ function getMetaConnectionStatus(state, targets) {
   const meta = dbInteg.meta || {};
 
   const igConnected = Boolean(
-    settingsInteg.instagramConnected ?? meta.connected ?? settingsInteg.metaConnected
+    settingsInteg.instagramConnected ??
+      settingsInteg.instagramToken ??
+      dbInteg.instagram?.connected ??
+      meta.instagramConnected ??
+      meta.connected ??
+      settingsInteg.metaConnected
   );
   const fbConnected = Boolean(
-    settingsInteg.facebookConnected ?? meta.connected ?? settingsInteg.metaConnected
+    settingsInteg.facebookConnected ??
+      settingsInteg.facebookToken ??
+      dbInteg.facebook?.connected ??
+      meta.facebookConnected ??
+      meta.connected ??
+      settingsInteg.metaConnected
   );
 
   const missing = [];
@@ -648,6 +658,18 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     });
   });
 
+  const showMarketingError = (msg, showSettingsLink = false) => {
+    if (!mktErr) return;
+    mktErr.innerHTML = `
+      <span>${escapeHtml(msg)}</span>
+      ${showSettingsLink ? ' <button type="button" class="btn btn-sm" data-open-settings-err style="margin-left:8px;">Ustawienia</button>' : ''}
+    `;
+    mktErr.classList.remove('hidden');
+    mktErr.querySelector('[data-open-settings-err]')?.addEventListener('click', () => {
+      handlers.openTab?.('settings');
+    });
+  };
+
   const mktForm = container.querySelector('[data-marketing-schedule-form]');
   const mktErr = container.querySelector('[data-marketing-error]');
   mktForm?.addEventListener('submit', async (e) => {
@@ -661,10 +683,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     const check = getMetaConnectionStatus(state, targets);
     if (!check.ok) {
       const msg = `Błąd: brak połączenia API dla: ${check.missing.join(', ')}. Skonfiguruj integracje w Ustawieniach.`;
-      if (mktErr) {
-        mktErr.textContent = msg;
-        mktErr.classList.remove('hidden');
-      }
+      showMarketingError(msg, true);
       handlers.notify?.(msg);
       return;
     }
@@ -678,10 +697,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const msg = data.error || 'Błąd planowania publikacji.';
-        if (mktErr) {
-          mktErr.textContent = msg;
-          mktErr.classList.remove('hidden');
-        }
+        showMarketingError(msg, true);
         handlers.notify?.(msg);
         return;
       }
@@ -690,10 +706,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       await handlers.refreshState?.();
     } catch (err) {
       const msg = err?.message || 'Błąd sieci podczas planowania publikacji.';
-      if (mktErr) {
-        mktErr.textContent = msg;
-        mktErr.classList.remove('hidden');
-      }
+      showMarketingError(msg, true);
       handlers.notify?.(msg);
     }
   });
