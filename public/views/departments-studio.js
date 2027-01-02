@@ -399,10 +399,10 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       <div class="studio-layout">
         <div class="card">
           <h3 style="margin:0;">Studio wideo i pokazów slajdów</h3>
-          <form data-video-form class="panel">
+          <form data-video-form class="panel" novalidate>
             <strong>Nowe wideo</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
-            <input type="file" name="video" accept="video/*" class="input" ${pendingVideoFile ? '' : 'required'} />
+            <input type="file" name="video" accept="video/*" class="input" />
             <div class="small-meta ${pendingVideoFile ? '' : 'hidden'}" data-video-file-label style="color:#16a34a;font-weight:600;">
               ${pendingVideoFile ? `Zachowano plik do wysyłki: ${escapeHtml(pendingVideoFile.name)} (${Math.max(1, Math.round(pendingVideoFile.size / 1024))} KB)` : ''}
             </div>
@@ -466,13 +466,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <select name="musicUrl" class="input">
               ${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}" ${initialDraft.musicUrl === m.url ? 'selected' : ''}>${escapeHtml(m.label || m.url)}</option>`).join('')}
             </select>
-            <button type="submit" class="btn btn-primary btn-sm">Uruchom wideo</button>
+            <button type="submit" class="btn btn-primary btn-sm" data-video-submit>Uruchom wideo</button>
           </form>
 
-          <form data-slideshow-form class="panel">
+          <form data-slideshow-form class="panel" novalidate>
             <strong>Nowy pokaz slajdów</strong>
             <input type="text" name="title" class="input" placeholder="Tytuł pokazu" />
-            <input type="file" name="photos" accept="image/*" multiple class="input" required />
+            <input type="file" name="photos" accept="image/*" multiple class="input" />
             <button type="submit" class="btn btn-primary btn-sm">Uruchom pokaz</button>
           </form>
         </div>
@@ -562,6 +562,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   });
 
   const videoForm = videoFormRef();
+  const videoSubmitBtn = videoForm?.querySelector('[data-video-submit]');
   const videoInput = videoForm?.querySelector('[name="video"]');
   const endSlideInput = videoForm?.querySelector('[name="endSlide"]');
   const videoPreview = container.querySelector('[data-studio-video-preview]');
@@ -630,9 +631,6 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         ? `Zachowano plik do wysyłki: ${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
         : '';
       videoFileLabel.classList.toggle('hidden', !file);
-    }
-    if (videoInput) {
-      videoInput.required = !file;
     }
     if (file && videoForm) {
       const titleInput = videoForm.querySelector('[name="title"]');
@@ -719,16 +717,26 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   videoForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     handlers.setSubmitting?.(true);
+    if (videoSubmitBtn) videoSubmitBtn.disabled = true;
+    handlers.notify?.('Wysyłanie wideo...');
+
     try {
       const fd = new FormData(e.target);
       const uploadedVideo = fd.get('video');
-      if ((!uploadedVideo || (typeof uploadedVideo === 'object' && uploadedVideo.size === 0)) && pendingVideoFile) {
+      const hasUploadedVideo = uploadedVideo && typeof uploadedVideo === 'object' && uploadedVideo.size > 0;
+
+      if (!hasUploadedVideo && pendingVideoFile) {
         fd.set('video', pendingVideoFile, pendingVideoFile.name);
+      } else if (!hasUploadedVideo) {
+        handlers.notify?.('Wybierz plik wideo przed uruchomieniem.');
+        return;
       }
+
       const uploadedSlide = fd.get('endSlide');
       if ((!uploadedSlide || (typeof uploadedSlide === 'object' && uploadedSlide.size === 0)) && pendingEndSlideFile) {
         fd.set('endSlide', pendingEndSlideFile, pendingEndSlideFile.name);
       }
+
       const parsedTags = parseTagsInput(fd.get('suggestedTags'));
       fd.set('suggestedTags', JSON.stringify(parsedTags));
       fd.set('subtitles', String(Boolean(e.target.subtitles?.checked)));
@@ -767,20 +775,34 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
       handlers.notify?.('Wysłano wideo do przetwarzania.');
       await handlers.refreshState?.();
+    } catch (err) {
+      console.error(err);
+      handlers.notify?.(`Błąd: ${err?.message || 'Nie udało się wysłać wideo'}`);
     } finally {
+      if (videoSubmitBtn) videoSubmitBtn.disabled = false;
       handlers.setSubmitting?.(false);
     }
   });
 
-  container.querySelector('[data-slideshow-form]')?.addEventListener('submit', async (e) => {
+  const slideshowForm = container.querySelector('[data-slideshow-form]');
+  slideshowForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     handlers.setSubmitting?.(true);
+    handlers.notify?.('Wysyłanie pokazu slajdów...');
     try {
       const fd = new FormData(e.target);
+      const photos = fd.getAll('photos').filter((f) => f && typeof f === 'object' && f.size > 0);
+      if (!photos.length) {
+        handlers.notify?.('Dodaj zdjęcia przed uruchomieniem pokazu.');
+        return;
+      }
       fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
       await api.createSlideshowSession(fd);
       handlers.notify?.('Wysłano pokaz slajdów do przetwarzania.');
       await handlers.refreshState?.();
+    } catch (err) {
+      console.error(err);
+      handlers.notify?.(`Błąd: ${err?.message || 'Nie udało się wysłać pokazu'}`);
     } finally {
       handlers.setSubmitting?.(false);
     }
