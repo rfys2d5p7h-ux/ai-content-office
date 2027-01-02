@@ -30,6 +30,44 @@ function estimateSearchVolume(title = '') {
   return Math.round(base / Math.max(1, words * 0.7));
 }
 
+function getMetaConnectionStatus(state, targets) {
+  const dbInteg = state.db?.integrations || {};
+  const settingsInteg = state.db?.settings?.integrations || {};
+  const meta = dbInteg.meta || {};
+
+  const igConnected = Boolean(
+    settingsInteg.instagramConnected ?? meta.connected ?? settingsInteg.metaConnected
+  );
+  const fbConnected = Boolean(
+    settingsInteg.facebookConnected ?? meta.connected ?? settingsInteg.metaConnected
+  );
+
+  const missing = [];
+  if (targets.includes('instagram') && !igConnected) missing.push('Instagram API');
+  if (targets.includes('facebook') && !fbConnected) missing.push('Facebook API');
+  return { ok: missing.length === 0, missing, igConnected, fbConnected };
+}
+
+function getMarketingSessions(state) {
+  const all = Array.isArray(state.db?.sessions) ? state.db.sessions : [];
+  const doneSessionIds = new Set(
+    (Array.isArray(state.db?.scrumTasks) ? state.db.scrumTasks : [])
+      .filter((t) => t.status === 'done' && t.sessionId)
+      .map((t) => t.sessionId)
+  );
+
+  return all.filter((s) => {
+    const st = getEffectiveStatus(s);
+    return (
+      s.departmentId === 'marketing' ||
+      Boolean(s.readyForMarketing) ||
+      doneSessionIds.has(s.id) ||
+      st === 'approved_unpublished' ||
+      st === 'published'
+    );
+  });
+}
+
 function renderAccountingPanel(state, api) {
   const invoices = getDeptInvoices(state);
   const report = state.db?.departmentReports?.accounting || null;
@@ -126,16 +164,94 @@ function renderAccountingPanel(state, api) {
   `;
 }
 
+function renderMarketingPanel(state) {
+  const readySessions = getMarketingSessions(state);
+  const scheduled = Array.isArray(state.db?.scheduledPublications)
+    ? state.db.scheduledPublications
+    : [];
+  const statusCheck = getMetaConnectionStatus(state, ['instagram', 'facebook']);
+
+  return `
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h3 style="margin:0;">Marketing • Publikacje (Instagram / Facebook)</h3>
+          <div class="muted small-meta">
+            Gotowe materiały: ${readySessions.length} • Zaplanowane: ${scheduled.length}
+          </div>
+        </div>
+        <div class="btn-row">
+          <span class="badge">${statusCheck.igConnected ? 'IG API OK' : 'Brak IG API'}</span>
+          <span class="badge">${statusCheck.fbConnected ? 'FB API OK' : 'Brak FB API'}</span>
+        </div>
+      </div>
+
+      <div class="alert-error hidden" data-marketing-error style="margin-bottom:12px;"></div>
+
+      <form data-marketing-schedule-form class="panel">
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Materiał z «Gotowe»</label>
+            <select name="sessionId" class="input" required>
+              ${readySessions.length
+                ? readySessions.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.headline || s.title || s.id)}</option>`).join('')
+                : '<option value="">Brak materiałów gotowych do publikacji</option>'}
+            </select>
+          </div>
+          <div>
+            <label class="field-label">Kanał publikacji</label>
+            <select name="channel" class="input">
+              <option value="both">Instagram + Facebook</option>
+              <option value="instagram">Tylko Instagram</option>
+              <option value="facebook">Tylko Facebook</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="form-row-2">
+          <div>
+            <label class="field-label">Data i godzina publikacji</label>
+            <input type="datetime-local" name="publishAt" class="input" required />
+          </div>
+          <div style="display:flex;align-items:flex-end;">
+            <button type="submit" class="btn btn-primary btn-sm" ${!readySessions.length ? 'disabled' : ''}>
+              Zaplanuj publikację
+            </button>
+          </div>
+        </div>
+      </form>
+
+      <div class="ready-list">
+        ${scheduled.length ? scheduled.map((job) => `
+          <div class="approval-row">
+            <div>
+              <strong>${escapeHtml(job.title || job.sessionId)}</strong>
+              <div class="muted small-meta">
+                Kanały: ${escapeHtml((job.channels || []).join(' + '))} • Termin: ${formatDate(job.publishAt)}
+              </div>
+            </div>
+            <span class="badge">${escapeHtml(job.status || 'scheduled')}</span>
+          </div>
+        `).join('') : '<div class="muted small-meta">Brak zaplanowanych publikacji.</div>'}
+      </div>
+    </section>
+  `;
+}
+
 export function renderDepartmentsView(container, state, api, voices, handlers) {
   const deptId = state.selectedDepartmentId || 'content';
   const depts = Array.isArray(state.db?.departments) ? state.db.departments : [];
   const dept = depts.find((d) => d.id === deptId) || { id: deptId, name: deptId };
-  const sessions = (Array.isArray(state.db?.sessions) ? state.db.sessions : [])
-    .filter((s) => s.departmentId === deptId);
+  const isAccounting = deptId === 'accounting';
+  const isMarketing = deptId === 'marketing';
+
+  const sessions = isMarketing
+    ? getMarketingSessions(state)
+    : (Array.isArray(state.db?.sessions) ? state.db.sessions : []).filter((s) => s.departmentId === deptId);
+
   const musicOptions = Array.isArray(state.db?.musicOptions) ? state.db.musicOptions : [];
   const voiceEntries = Object.entries(voices || {});
   const layout = normalizeLayout(state.drafts?.endSlideLayout);
-  const isAccounting = deptId === 'accounting';
 
   const initialDraft = state.drafts?.studioPreview || {
     title: '',
@@ -170,6 +286,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     </section>
 
     ${isAccounting ? renderAccountingPanel(state, api) : ''}
+    ${isMarketing ? renderMarketingPanel(state) : ''}
 
     ${deptId === 'content' ? `
       <div class="studio-layout">
@@ -214,14 +331,27 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
         </div>
 
         <div class="studio-preview-col card">
-          <h3 style="margin:0;">Podgląd na żywo i tagi</h3>
-          <div class="muted small-meta" data-studio-volume>Szacowany wolumen: ${initialVolume} / mies.</div>
-          <div data-studio-live-box style="padding:14px;border-radius:10px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;">
-            ${escapeHtml(initialDraft.title || 'Wpisz tytuł, aby zobaczyć podgląd')}
+          <h3 style="margin:0;">Podgląd telefonu (na żywo)</h3>
+          <div class="phone-frame" style="margin:8px auto;">
+            <div style="display:flex;justify-content:space-between;padding:6px 12px;font-size:11px;color:#d6d3eb;">
+              <span>9:41</span><span><strong>Reels / IG</strong></span><span>5G</span>
+            </div>
+            <div class="phone-screen" data-studio-phone-screen style="position:relative;aspect-ratio:9/16;background:#090d16;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:12px;">
+              <div data-studio-live-box style="padding:10px 12px;border-radius:8px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;font-size:13px;text-align:center;">
+                ${escapeHtml(initialDraft.title || 'Podgląd nagłówka')}
+              </div>
+              <div data-studio-price-badge style="position:absolute;bottom:14px;right:12px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.7);color:#fff;font-size:11px;font-weight:700;">
+                ${escapeHtml(initialDraft.price || '')}
+              </div>
+            </div>
+            <div class="phone-caption-box">
+              <div class="muted small-meta" data-studio-volume>Szacowany wolumen: ${initialVolume} / mies.</div>
+              <div class="tags-wrap" data-studio-tags>
+                ${initialTags.map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`).join('')}
+              </div>
+            </div>
           </div>
-          <div class="tags-wrap" data-studio-tags>
-            ${initialTags.map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`).join('')}
-          </div>
+
           <h4 style="margin:8px 0 0;">Siatka planszy końcowej (3×3)</h4>
           <div class="muted small-meta">Kliknij komórkę, aby ustawić pozycję nagłówka (T).</div>
           ${grid.html}
@@ -259,6 +389,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   const updateLivePreview = () => {
     if (!videoForm) return;
     const title = String(videoForm.querySelector('[name="title"]')?.value || '');
+    const price = String(videoForm.querySelector('[name="price"]')?.value || '');
     const textColor = String(videoForm.querySelector('[name="textColor"]')?.value || '#ffffff');
     const textBgColor = String(videoForm.querySelector('[name="textBgColor"]')?.value || '#111827');
 
@@ -266,7 +397,13 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     if (box) {
       box.style.color = textColor;
       box.style.backgroundColor = textBgColor;
-      box.textContent = title || 'Wpisz tytuł, aby zobaczyć podgląd';
+      box.textContent = title || 'Podgląd nagłówka';
+    }
+
+    const priceEl = container.querySelector('[data-studio-price-badge]');
+    if (priceEl) {
+      priceEl.textContent = price;
+      priceEl.classList.toggle('hidden', !price);
     }
 
     const volEl = container.querySelector('[data-studio-volume]');
@@ -283,8 +420,58 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
     }
   };
 
-  videoForm?.querySelectorAll('[name="title"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
+  videoForm?.querySelectorAll('[name="title"], [name="price"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
     input.addEventListener('input', updateLivePreview);
+  });
+
+  const mktForm = container.querySelector('[data-marketing-schedule-form]');
+  const mktErr = container.querySelector('[data-marketing-error]');
+  mktForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(mktForm);
+    const sessionId = String(fd.get('sessionId') || '').trim();
+    const channel = String(fd.get('channel') || 'both');
+    const publishAt = String(fd.get('publishAt') || '').trim();
+    const targets = channel === 'both' ? ['instagram', 'facebook'] : [channel];
+
+    const check = getMetaConnectionStatus(state, targets);
+    if (!check.ok) {
+      const msg = `Błąd: brak połączenia API dla: ${check.missing.join(', ')}. Skonfiguruj integracje w Ustawieniach.`;
+      if (mktErr) {
+        mktErr.textContent = msg;
+        mktErr.classList.remove('hidden');
+      }
+      handlers.notify?.(msg);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/marketing/schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId, channels: targets, publishAt })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = data.error || 'Błąd planowania publikacji.';
+        if (mktErr) {
+          mktErr.textContent = msg;
+          mktErr.classList.remove('hidden');
+        }
+        handlers.notify?.(msg);
+        return;
+      }
+      if (mktErr) mktErr.classList.add('hidden');
+      handlers.notify?.('Zaplanowano publikację w Marketingu.');
+      await handlers.refreshState?.();
+    } catch (err) {
+      const msg = err?.message || 'Błąd sieci podczas planowania publikacji.';
+      if (mktErr) {
+        mktErr.textContent = msg;
+        mktErr.classList.remove('hidden');
+      }
+      handlers.notify?.(msg);
+    }
   });
 
   container.querySelector('[data-go-tasks]')?.addEventListener('click', () => handlers.openTab?.('tasks'));
