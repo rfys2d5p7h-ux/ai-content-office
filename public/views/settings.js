@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/ui-core.js';
+import { escapeHtml } from '../app.js';
 
 function maskKey(val) {
   const s = String(val || '').trim();
