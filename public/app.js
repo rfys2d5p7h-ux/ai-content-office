@@ -1,6 +1,6 @@
 import { createApi } from './core/api.js';
 import { createStore } from './core/store.js';
-import { DEFAULT_MUSIC, escapeHtml, renderStatusBanner } from './core/ui-core.js';
+import { DEFAULT_MUSIC, renderStatusBanner } from './core/ui-core.js';
 import { renderDashboardView, renderSessionsView } from './views/dashboard-sessions.js';
 import { renderDepartmentsView } from './views/departments-studio.js';
 import { renderTasksView } from './views/tasks-workers.js';
@@ -9,29 +9,27 @@ import { openPhonePreview } from './views/phone-preview.js';
 
 const api = createApi();
 const store = createStore();
-const tabs = [
-  ['dashboard', 'Pulpit'],
-  ['departments', 'Działy'],
-  ['sessions', 'Sesje'],
-  ['tasks', 'Zadania'],
-  ['workers', 'Workery'],
-  ['settings', 'Ustawienia']
-];
-const deptNames = [
-  ['content', 'Content'],
-  ['marketing', 'Marketing'],
-  ['analytics', 'Analiza'],
-  ['accounting', 'Księgowość']
-];
 let voices = {};
 let bannerText = '';
 let sidebarOpen = false;
 let ws;
 let wsReconnectTimer = null;
 
+function ensureBannerEl() {
+  const root = document.getElementById('view-root');
+  if (!root) return null;
+  let el = root.parentElement?.querySelector('[data-banner]');
+  if (!el) {
+    el = document.createElement('div');
+    el.setAttribute('data-banner', '');
+    root.parentElement?.insertBefore(el, root);
+  }
+  return el;
+}
+
 function setBanner(msg) {
   bannerText = msg || '';
-  const el = document.querySelector('[data-banner]');
+  const el = ensureBannerEl();
   if (el) el.innerHTML = renderStatusBanner(bannerText);
   if (bannerText) {
     setTimeout(() => {
@@ -44,7 +42,11 @@ function setBanner(msg) {
 function setSidebarOpen(open) {
   sidebarOpen = Boolean(open);
   document.querySelector('[data-sidebar]')?.classList.toggle('is-open', sidebarOpen);
-  document.querySelector('[data-sidebar-backdrop]')?.classList.toggle('is-open', sidebarOpen);
+  const backdrop = document.querySelector('[data-sidebar-backdrop]');
+  if (backdrop) {
+    backdrop.classList.toggle('hidden', !sidebarOpen);
+    backdrop.classList.toggle('is-open', sidebarOpen);
+  }
 }
 
 async function refreshState() {
@@ -78,7 +80,7 @@ function makeHandlers() {
     },
     async refreshAnalytics() {
       await api.refreshAnalytics();
-      setBanner('Odświeżono statystyki.');
+      setBanner('OdÅwieÅ¼ono statystyki.');
       await refreshState();
     },
     rerender: render,
@@ -101,44 +103,36 @@ function makeHandlers() {
   };
 }
 
-function renderNav() {
+function syncNavActive() {
   const state = store.getState();
-  const nav = document.querySelector('[data-nav]');
-  if (!nav) return;
-
-  nav.innerHTML = tabs.map(([id, label]) => `
-    <button type="button" class="nav-btn ${state.activeTab === id ? 'is-active' : ''}" data-nav-tab="${id}">
-      <span>${label}</span>
-    </button>
-    ${id === 'departments' ? `
-      <div style="display:grid;gap:3px;padding-left:14px;">
-        ${deptNames.map(([did, dlabel]) => `
-          <button type="button" class="nav-btn ${state.activeTab === 'departments' && state.selectedDepartmentId === did ? 'is-active' : ''}" data-nav-dept="${did}" style="font-size:0.86rem;padding:6px 10px;">
-            <span>${dlabel}</span>
-          </button>
-        `).join('')}
-      </div>
-    ` : ''}
-  `).join('');
-
-  nav.querySelectorAll('[data-nav-tab]').forEach((b) => b.addEventListener('click', () => makeHandlers().openTab(b.dataset.navTab)));
-  nav.querySelectorAll('[data-nav-dept]').forEach((b) => b.addEventListener('click', () => makeHandlers().openDept(b.dataset.navDept)));
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.classList.toggle('is-active', state.activeTab === btn.dataset.tab);
+  });
+  document.querySelectorAll('[data-dept-nav]').forEach((btn) => {
+    btn.classList.toggle(
+      'is-active',
+      state.activeTab === 'departments' && state.selectedDepartmentId === btn.dataset.deptNav
+    );
+  });
 }
 
 function render() {
   const state = store.getState();
-  const main = document.querySelector('[data-main]');
+  const main = document.getElementById('view-root') || document.querySelector('[data-main]');
   const wsDot = document.querySelector('[data-ws-status]');
   if (!main) return;
   if (wsDot) wsDot.textContent = ws?.readyState === 1 ? 'Online' : 'Offline';
 
-  renderNav();
+  syncNavActive();
   const handlers = makeHandlers();
   if (state.activeTab === 'dashboard') renderDashboardView(main, state, handlers);
   else if (state.activeTab === 'departments') renderDepartmentsView(main, state, api, voices, handlers);
   else if (state.activeTab === 'sessions') renderSessionsView(main, state, handlers);
-  else if (state.activeTab === 'tasks' || state.activeTab === 'workers') renderTasksView(main, state, api, handlers, state.activeTab);
-  else if (state.activeTab === 'settings') renderSettingsView(main, state, api, store, voices, handlers);
+  else if (state.activeTab === 'tasks' || state.activeTab === 'workers') {
+    renderTasksView(main, state, api, handlers, state.activeTab);
+  } else if (state.activeTab === 'settings') {
+    renderSettingsView(main, state, api, store, voices, handlers);
+  }
 }
 
 function connectWs() {
@@ -156,8 +150,9 @@ function connectWs() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data);
-        if (msg.type === 'state' && msg.payload) {
-          store.setDb(msg.payload);
+        const payload = msg.data ?? msg.payload;
+        if (msg.type === 'state' && payload) {
+          store.setDb(payload);
           render();
         }
       } catch {}
@@ -177,44 +172,38 @@ async function init() {
   const root = document.getElementById('app');
   if (!root) return;
 
-  root.innerHTML = `
-    <div class="app-shell">
-      <div class="sidebar-backdrop" data-sidebar-backdrop></div>
-      <aside class="sidebar" data-sidebar>
-        <div class="brand"><div class="brand-mark">SP</div><strong>StudioPro</strong></div>
-        <div class="nav-list" data-nav></div>
-      </aside>
-      <div class="main-col">
-        <header class="topbar">
-          <button type="button" class="btn btn-sm menu-toggle" data-menu-toggle>☰</button>
-          <input type="search" class="search-input" placeholder="Szukaj zadań, projektów, klientów..." data-global-search />
-          <div class="topbar-actions">
-            <span class="badge" data-ws-status>Łączenie...</span>
-            <button type="button" class="btn btn-sm" data-btn-refresh>Odśwież</button>
-          </div>
-        </header>
-        <div class="content-wrap">
-          <div data-banner></div>
-          <main data-main></main>
-        </div>
-      </div>
-    </div>
-    <div class="modal hidden" data-modal>
-      <div class="modal-box" data-modal-box></div>
-    </div>
-  `;
+  const handlers = makeHandlers();
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => handlers.openTab(btn.dataset.tab));
+  });
+  document.querySelectorAll('[data-dept-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => handlers.openDept(btn.dataset.deptNav));
+  });
 
   document.querySelector('[data-menu-toggle]')?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
   document.querySelector('[data-sidebar-backdrop]')?.addEventListener('click', () => setSidebarOpen(false));
-  document.querySelector('[data-btn-refresh]')?.addEventListener('click', refreshState);
   document.querySelector('[data-modal]')?.addEventListener('click', (e) => {
     if (e.target === e.currentTarget) e.currentTarget.classList.add('hidden');
   });
 
+  const searchInput = document.querySelector('[data-global-search]');
+  searchInput?.addEventListener('input', (e) => {
+    if (typeof store.setSearch === 'function') {
+      store.setSearch(e.target.value);
+    } else {
+      store.getState().searchQuery = e.target.value;
+    }
+    render();
+  });
+
   const [stateRes, voiceRes] = await Promise.allSettled([api.getState(), api.getVoices()]);
   if (stateRes.status === 'fulfilled') store.setDb(stateRes.value);
-  if (voiceRes.status === 'fulfilled') voices = voiceRes.value.voices || {};
-  else voices = { pl_female: { label: 'PL Kobieta' }, pl_male: { label: 'PL Mężczyzna' } };
+  if (voiceRes.status === 'fulfilled') {
+    const v = voiceRes.value;
+    voices = v?.voices && typeof v.voices === 'object' ? v.voices : (v || {});
+  } else {
+    voices = { pl_female: { label: 'PL Kobieta' }, pl_male: { label: 'PL MÄÅ¼czyzna' } };
+  }
 
   const musicOpts = store.getState().db.musicOptions || DEFAULT_MUSIC;
   if (!store.getState().drafts.musicUrl && musicOpts[0]) store.getState().drafts.musicUrl = musicOpts[0].url;
