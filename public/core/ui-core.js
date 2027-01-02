@@ -27,8 +27,9 @@ export function escapeHtml(value) {
 }
 
 export function renderStatusBanner(message) {
-  if (!message) return '';
-  return `<div class="status-banner" role="status">${escapeHtml(message)}</div>`;
+  const text = String(message ?? '').trim();
+  if (!text) return '';
+  return `<div class="status-banner" role="status">${escapeHtml(text)}</div>`;
 }
 
 export function getEffectiveStatus(session) {
