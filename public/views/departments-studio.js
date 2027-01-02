@@ -9,6 +9,26 @@ import {
   renderGrid3x3
 } from '../core/ui-core.js';
 
+let activeVideoObjectUrl = null;
+
+function setLiveVideoPreviewUrl(videoEl, file) {
+  if (activeVideoObjectUrl) {
+    URL.revokeObjectURL(activeVideoObjectUrl);
+    activeVideoObjectUrl = null;
+  }
+  if (!videoEl) return;
+  if (!file) {
+    videoEl.removeAttribute('src');
+    videoEl.classList.add('hidden');
+    return;
+  }
+  activeVideoObjectUrl = URL.createObjectURL(file);
+  videoEl.src = activeVideoObjectUrl;
+  videoEl.classList.remove('hidden');
+  videoEl.load();
+  videoEl.play?.().catch(() => {});
+}
+
 function formatDate(iso) {
   if (!iso) return '—';
   const d = new Date(iso);
@@ -28,6 +48,13 @@ function estimateSearchVolume(title = '') {
   const words = clean.split(/\s+/).filter(Boolean).length;
   const base = Math.max(120, clean.length * 45);
   return Math.round(base / Math.max(1, words * 0.7));
+}
+
+function parseTagsInput(raw) {
+  return String(raw || '')
+    .split(/[,\n#]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
 }
 
 function getMetaConnectionStatus(state, targets) {
@@ -239,6 +266,8 @@ function renderMarketingPanel(state) {
 }
 
 export function renderDepartmentsView(container, state, api, voices, handlers) {
+  setLiveVideoPreviewUrl(null, null);
+
   const deptId = state.selectedDepartmentId || 'content';
   const depts = Array.isArray(state.db?.departments) ? state.db.departments : [];
   const dept = depts.find((d) => d.id === deptId) || { id: deptId, name: deptId };
@@ -255,14 +284,21 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
 
   const initialDraft = state.drafts?.studioPreview || {
     title: '',
+    caption: '',
+    voiceoverText: '',
+    keywords: '',
+    suggestedTags: [],
+    endSlideText: '',
+    endSlideSec: 4,
+    publishAt: '',
     price: '',
     textColor: '#ffffff',
     textBgColor: '#111827'
   };
-  const initialTags = typeof buildTags === 'function'
-    ? buildTags({ title: initialDraft.title }, initialDraft)
-    : [];
-  const initialVolume = estimateSearchVolume(initialDraft.title);
+  const initialTags = Array.isArray(initialDraft.suggestedTags) && initialDraft.suggestedTags.length
+    ? initialDraft.suggestedTags
+    : (typeof buildTags === 'function' ? buildTags({ title: initialDraft.title }, initialDraft) : []);
+  const initialVolume = estimateSearchVolume(initialDraft.title || initialDraft.keywords);
 
   const grid = renderGrid3x3(layout, (row, col) => {
     handlers.setEndLayoutCell?.('title', row, col);
@@ -297,12 +333,47 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
             <input type="text" name="title" class="input" placeholder="Tytuł / nagłówek" value="${escapeHtml(initialDraft.title)}" />
             <input type="file" name="video" accept="video/*" class="input" required />
             <input type="file" name="endSlide" accept="image/*" class="input" />
+
+            <label class="field-label">Opis posta (caption)</label>
+            <textarea name="caption" class="input" rows="2" placeholder="Opis do publikacji...">${escapeHtml(initialDraft.caption || '')}</textarea>
+
+            <label class="field-label">Tekst lektora (TTS)</label>
+            <textarea name="voiceoverText" class="input" rows="2" placeholder="Co ma przeczytać lektor...">${escapeHtml(initialDraft.voiceoverText || '')}</textarea>
+
+            <div class="form-row-2">
+              <div>
+                <label class="field-label">Słowa kluczowe</label>
+                <input type="text" name="keywords" class="input" placeholder="np. promocja, nowość" value="${escapeHtml(initialDraft.keywords || '')}" />
+              </div>
+              <div>
+                <label class="field-label">Tagi (oddzielone przecinkiem)</label>
+                <input type="text" name="suggestedTags" class="input" placeholder="#reels, #promo" value="${escapeHtml(initialTags.join(', '))}" />
+              </div>
+            </div>
+
             <div class="form-row-2">
               <input type="text" name="price" class="input" placeholder="Cena (np. 199 zł)" value="${escapeHtml(initialDraft.price)}" />
               <select name="voicePreset" class="input">
                 ${voiceEntries.map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v?.label || k)}</option>`).join('')}
               </select>
             </div>
+
+            <div class="form-row-2">
+              <div>
+                <label class="field-label">Tekst na planszy końcowej</label>
+                <input type="text" name="endSlideText" class="input" placeholder="CTA / wezwanie do działania" value="${escapeHtml(initialDraft.endSlideText || '')}" />
+              </div>
+              <div>
+                <label class="field-label">Czas planszy (s)</label>
+                <input type="number" name="endSlideSec" min="1" max="15" class="input" value="${escapeHtml(String(initialDraft.endSlideSec || 4))}" />
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label">Planowana publikacja (opcjonalnie)</label>
+              <input type="datetime-local" name="publishAt" class="input" value="${escapeHtml(initialDraft.publishAt || '')}" />
+            </div>
+
             <div class="form-row-2">
               <label class="field-label">Kolor tekstu
                 <input type="color" name="textColor" class="input" value="${escapeHtml(initialDraft.textColor)}" />
@@ -315,6 +386,7 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
               <label><input type="checkbox" name="subtitles" /> Napisy</label>
               <label><input type="checkbox" name="voiceover" /> Lektor</label>
               <label><input type="checkbox" name="musicEnabled" checked /> Muzyka</label>
+              <label><input type="checkbox" name="muteOriginalAudio" /> Wycisz oryginał</label>
             </div>
             <select name="musicUrl" class="input">
               ${musicOptions.map((m) => `<option value="${escapeHtml(m.url)}">${escapeHtml(m.label || m.url)}</option>`).join('')}
@@ -337,17 +409,28 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
               <span>9:41</span><span><strong>Reels / IG</strong></span><span>5G</span>
             </div>
             <div class="phone-screen" data-studio-phone-screen style="position:relative;aspect-ratio:9/16;background:#090d16;overflow:hidden;display:flex;align-items:center;justify-content:center;padding:12px;">
-              <div data-studio-live-box style="padding:10px 12px;border-radius:8px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;font-size:13px;text-align:center;">
+              <video
+                data-studio-video-preview
+                class="hidden"
+                autoplay
+                muted
+                loop
+                playsinline
+                controls
+                style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;"
+              ></video>
+              <div data-studio-live-box style="position:relative;z-index:2;padding:10px 12px;border-radius:8px;background:${escapeHtml(initialDraft.textBgColor)};color:${escapeHtml(initialDraft.textColor)};font-weight:700;font-size:13px;text-align:center;">
                 ${escapeHtml(initialDraft.title || 'Podgląd nagłówka')}
               </div>
-              <div data-studio-price-badge style="position:absolute;bottom:14px;right:12px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.7);color:#fff;font-size:11px;font-weight:700;">
+              <div data-studio-price-badge style="position:absolute;z-index:2;bottom:14px;right:12px;padding:4px 8px;border-radius:6px;background:rgba(0,0,0,0.7);color:#fff;font-size:11px;font-weight:700;">
                 ${escapeHtml(initialDraft.price || '')}
               </div>
             </div>
             <div class="phone-caption-box">
+              <div class="small-meta" data-studio-caption style="margin-bottom:4px;">${escapeHtml(initialDraft.caption || '')}</div>
               <div class="muted small-meta" data-studio-volume>Szacowany wolumen: ${initialVolume} / mies.</div>
               <div class="tags-wrap" data-studio-tags>
-                ${initialTags.map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`).join('')}
+                ${initialTags.map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/^#+/, '').replace(/\s+/g, ''))}</span>`).join('')}
               </div>
             </div>
           </div>
@@ -386,9 +469,15 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   grid.bind(container);
 
   const videoForm = container.querySelector('[data-video-form]');
+  const videoInput = videoForm?.querySelector('[name="video"]');
+  const videoPreview = container.querySelector('[data-studio-video-preview]');
+
   const updateLivePreview = () => {
     if (!videoForm) return;
     const title = String(videoForm.querySelector('[name="title"]')?.value || '');
+    const caption = String(videoForm.querySelector('[name="caption"]')?.value || '');
+    const keywords = String(videoForm.querySelector('[name="keywords"]')?.value || '');
+    const tagsRaw = String(videoForm.querySelector('[name="suggestedTags"]')?.value || '');
     const price = String(videoForm.querySelector('[name="price"]')?.value || '');
     const textColor = String(videoForm.querySelector('[name="textColor"]')?.value || '#ffffff');
     const textBgColor = String(videoForm.querySelector('[name="textBgColor"]')?.value || '#111827');
@@ -406,21 +495,39 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
       priceEl.classList.toggle('hidden', !price);
     }
 
+    const capEl = container.querySelector('[data-studio-caption]');
+    if (capEl) capEl.textContent = caption;
+
     const volEl = container.querySelector('[data-studio-volume]');
     if (volEl) {
-      volEl.textContent = `Szacowany wolumen: ${estimateSearchVolume(title)} / mies.`;
+      volEl.textContent = `Szacowany wolumen: ${estimateSearchVolume(title || keywords)} / mies.`;
     }
 
     const tagsEl = container.querySelector('[data-studio-tags]');
-    if (tagsEl && typeof buildTags === 'function') {
-      const tags = buildTags({ title }, { headline: title });
+    if (tagsEl) {
+      const manualTags = parseTagsInput(tagsRaw);
+      const tags = manualTags.length
+        ? manualTags
+        : (typeof buildTags === 'function' ? buildTags({ title, keywords }, { headline: title }) : []);
       tagsEl.innerHTML = tags
-        .map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/\s+/g, ''))}</span>`)
+        .map((t) => `<span class="tag-chip">#${escapeHtml(String(t).replace(/^#+/, '').replace(/\s+/g, ''))}</span>`)
         .join('');
     }
   };
 
-  videoForm?.querySelectorAll('[name="title"], [name="price"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
+  videoInput?.addEventListener('change', () => {
+    const file = videoInput.files?.[0] || null;
+    setLiveVideoPreviewUrl(videoPreview, file);
+    if (file && videoForm) {
+      const titleInput = videoForm.querySelector('[name="title"]');
+      if (titleInput && !titleInput.value.trim()) {
+        titleInput.value = file.name.replace(/\.[^.]+$/, '');
+        updateLivePreview();
+      }
+    }
+  });
+
+  videoForm?.querySelectorAll('[name="title"], [name="caption"], [name="keywords"], [name="suggestedTags"], [name="price"], [name="textColor"], [name="textBgColor"]').forEach((input) => {
     input.addEventListener('input', updateLivePreview);
   });
 
@@ -482,9 +589,12 @@ export function renderDepartmentsView(container, state, api, voices, handlers) {
   videoForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const parsedTags = parseTagsInput(fd.get('suggestedTags'));
+    fd.set('suggestedTags', JSON.stringify(parsedTags));
     fd.set('subtitles', String(Boolean(e.target.subtitles?.checked)));
     fd.set('voiceover', String(Boolean(e.target.voiceover?.checked)));
     fd.set('musicEnabled', String(Boolean(e.target.musicEnabled?.checked)));
+    fd.set('muteOriginalAudio', String(Boolean(e.target.muteOriginalAudio?.checked)));
     fd.set('endSlideLayout', JSON.stringify(state.drafts?.endSlideLayout || layout));
     await api.createVideoSession(fd);
     handlers.notify?.('Wysłano wideo do przetwarzania.');
