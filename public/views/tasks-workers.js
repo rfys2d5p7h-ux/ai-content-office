@@ -1,4 +1,4 @@
-import { escapeHtml } from '../core/ui-core.js';
+import { escapeHtml } from '../app.js';
 
 const SCRUM_COLS = [
   { id: 'todo', label: 'Nowe' },
