@@ -21,7 +21,20 @@ const DEFAULT_STATE = {
     settingsDraft: {},
     studioPreview: {
       title: '',
+      caption: '',
+      voiceoverText: '',
+      keywords: '',
+      suggestedTags: [],
+      endSlideText: '',
+      endSlideSec: 4,
+      publishAt: '',
       price: '',
+      voicePreset: 'pl_female',
+      musicUrl: '',
+      subtitles: false,
+      voiceover: false,
+      musicEnabled: true,
+      muteOriginalAudio: false,
       textColor: '#ffffff',
       textBgColor: '#111827'
     },
@@ -108,6 +121,14 @@ export function createStore() {
       state.drafts[key] = value;
       saveDrafts(state.drafts);
     },
+    setStudioDraft(patch) {
+      if (!patch || typeof patch !== 'object') return;
+      state.drafts.studioPreview = {
+        ...(state.drafts.studioPreview || {}),
+        ...patch
+      };
+      saveDrafts(state.drafts);
+    },
     setReviewDraft(sessionId, patch) {
       if (!sessionId) return;
       const cur = state.drafts.reviewDrafts || {};
@@ -121,9 +142,11 @@ export function createStore() {
       saveDrafts(state.drafts);
     },
     setEndLayoutCell(slot, row, col) {
+      const safeRow = Math.max(0, Math.min(2, Number(row) || 0));
+      const safeCol = Math.max(0, Math.min(2, Number(col) || 0));
       state.drafts.endSlideLayout = {
         ...(state.drafts.endSlideLayout || {}),
-        [slot]: { row, col }
+        [slot]: { row: safeRow, col: safeCol }
       };
       saveDrafts(state.drafts);
     }
