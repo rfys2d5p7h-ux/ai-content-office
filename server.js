@@ -43,20 +43,20 @@ const DEFAULT_END_LAYOUT = {
 
 const DEFAULT_DB = {
   departments: [
-    { id: 'content', name: 'Tworzenie treści', color: '#7c3aed' },
+    { id: 'content', name: 'Tworzenie treÅci', color: '#7c3aed' },
     { id: 'marketing', name: 'Marketing', color: '#10b981' },
     { id: 'analytics', name: 'Analiza', color: '#3b82f6' },
-    { id: 'accounting', name: 'Księgowość', color: '#f59e0b' }
+    { id: 'accounting', name: 'KsiÄgowoÅÄ', color: '#f59e0b' }
   ],
   workers: [
-    { id: 'w-copy', name: 'Tworzenie treści • Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-video', name: 'Tworzenie treści • Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-slide', name: 'Tworzenie treści • Pokaz slajdów', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-content-ana', name: 'Tworzenie treści • Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie działu', lastReport: null },
-    { id: 'w-mkt', name: 'Marketing • Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-ana', name: 'Analiza • Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-acc', name: 'Księgowość • Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
-    { id: 'w-custom', name: 'Zadania własne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania własne', lastReport: null }
+    { id: 'w-copy', name: 'Tworzenie treÅci â¢ Teksty', departmentId: 'content', scriptFile: 'copy.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-video', name: 'Tworzenie treÅci â¢ Wideo', departmentId: 'content', scriptFile: 'video.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-slide', name: 'Tworzenie treÅci â¢ Pokaz slajdÃ³w', departmentId: 'content', scriptFile: 'slideshow.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-content-ana', name: 'Tworzenie treÅci â¢ Analityka', departmentId: 'content', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Podsumowanie dziaÅu', lastReport: null },
+    { id: 'w-mkt', name: 'Marketing â¢ Kampanie', departmentId: 'marketing', scriptFile: 'publish.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-ana', name: 'Analiza â¢ Raporty', departmentId: 'analytics', scriptFile: 'analytics.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-acc', name: 'KsiÄgowoÅÄ â¢ Ewidencja', departmentId: 'accounting', scriptFile: 'accounting.js', status: 'idle', progress: 0, lastLog: 'Gotowe', lastReport: null },
+    { id: 'w-custom', name: 'Zadania wÅasne', departmentId: 'accounting', scriptFile: 'custom.js', status: 'idle', progress: 0, lastLog: 'Zadania wÅasne', lastReport: null }
   ],
   integrations: {
     googleAds: { connected: false, accountId: '', updatedAt: null },
@@ -65,6 +65,7 @@ const DEFAULT_DB = {
   activityLogs: [],
   errorLogs: [],
   sessions: [],
+  scrumTasks: [],
   departmentReports: { content: null, marketing: null, analytics: null, accounting: null }
 };
 
@@ -93,6 +94,7 @@ function loadDb() {
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
     parsed.errorLogs = Array.isArray(parsed.errorLogs) ? parsed.errorLogs : [];
     parsed.sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
+    parsed.scrumTasks = Array.isArray(parsed.scrumTasks) ? parsed.scrumTasks : [];
     return parsed;
   } catch {
     return structuredClone(DEFAULT_DB);
@@ -151,7 +153,7 @@ function pushError(source, message, details = '') {
     id: uuidv4(),
     at: new Date().toISOString(),
     source,
-    message: String(message || 'Nieznany błąd'),
+    message: String(message || 'Nieznany bÅÄd'),
     details: String(details || '').slice(0, 2000)
   });
   db.errorLogs = db.errorLogs.slice(0, 80);
@@ -202,20 +204,20 @@ function localKeywordFallback(q) {
   const base = String(q || 'produkt').trim();
   return [
     base, `${base} opinie`, `${base} cena`, `${base} promocja`, `${base} warszawa`,
-    `${base} polska`, `${base} nowość`, `${base} sklep`, `${base} recenzja`, `${base} test`,
-    `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupić ${base}`
+    `${base} polska`, `${base} nowoÅÄ`, `${base} sklep`, `${base} recenzja`, `${base} test`,
+    `${base} ranking`, `${base} poradnik`, `${base} 2026`, `najlepszy ${base}`, `gdzie kupiÄ ${base}`
   ];
 }
 
 async function runWorker(worker, payload = {}) {
   const dept = db.departments.find((d) => d.id === worker.departmentId);
-  const deptName = dept?.name || 'Dział';
+  const deptName = dept?.name || 'DziaÅ';
   const taskTitle = payload.headline || payload.title || 'Zadanie';
 
   worker.status = 'working';
   worker.progress = 15;
   worker.lastLog = taskTitle;
-  pushActivity(deptName, `${deptName}: przetwarzanie «${taskTitle}»`);
+  pushActivity(deptName, `${deptName}: przetwarzanie Â«${taskTitle}Â»`);
   broadcast();
 
   const ctx = {
@@ -230,7 +232,7 @@ async function runWorker(worker, payload = {}) {
     if (!fs.existsSync(scriptPath)) {
       worker.status = 'idle';
       worker.progress = 100;
-      worker.lastLog = 'Pominięto (brak skryptu workera)';
+      worker.lastLog = 'PominiÄto (brak skryptu workera)';
       broadcast();
       return {};
     }
@@ -251,7 +253,7 @@ async function runWorker(worker, payload = {}) {
     worker.status = 'error';
     worker.lastLog = e.message;
     pushError(deptName, e.message, e.stack || '');
-    pushActivity(deptName, `${deptName} — błąd: ${e.message}`);
+    pushActivity(deptName, `${deptName} â bÅÄd: ${e.message}`);
     broadcast();
     throw e;
   }
@@ -271,6 +273,77 @@ async function refreshContentAnalytics() {
       likes: Number(s.metrics?.likes) || 0
     }));
   await runWorker(anaWorker, { scopeDepartmentId: 'content', posts }).catch(() => {});
+}
+
+function normalizeScrumColor(color) {
+  return ['green', 'yellow', 'red'].includes(color) ? color : 'green';
+}
+
+function normalizeScrumStatus(status) {
+  return ['todo', 'in_progress', 'review', 'done'].includes(status) ? status : 'todo';
+}
+
+function appendScrumHistory(task, action, details = {}) {
+  if (!Array.isArray(task.history)) task.history = [];
+  task.history.unshift({
+    id: uuidv4(),
+    at: new Date().toISOString(),
+    action,
+    ...details
+  });
+  task.history = task.history.slice(0, 50);
+}
+
+function upsertContentApprovalScrumTask(session, decisionStatus) {
+  if (!session || !session.id) return null;
+  if (!Array.isArray(db.scrumTasks)) db.scrumTasks = [];
+  const now = new Date().toISOString();
+  const mappedStatus =
+    decisionStatus === 'published' || decisionStatus === 'approved_unpublished'
+      ? 'done'
+      : decisionStatus === 'rework'
+        ? 'in_progress'
+        : 'review';
+  const mappedColor =
+    decisionStatus === 'rework' ? 'red' : mappedStatus === 'done' ? 'green' : 'yellow';
+
+  let task = db.scrumTasks.find(
+    (t) => t.kind === 'content_approval' && t.sessionId === session.id
+  );
+
+  if (!task) {
+    task = {
+      id: `scrum-content-${session.id}`,
+      kind: 'content_approval',
+      sessionId: session.id,
+      title: session.headline || 'MateriaÅ do akceptacji',
+      description: session.caption || '',
+      color: mappedColor,
+      status: mappedStatus,
+      previewUrl: session.variants?.stories?.url || session.variants?.feed?.url || session.videoUrl || session.outputUrl || '',
+      sessionStatus: decisionStatus,
+      createdAt: session.createdAt || now,
+      updatedAt: now,
+      history: []
+    };
+    appendScrumHistory(task, 'created_from_content', { status: mappedStatus, sessionStatus: decisionStatus });
+    db.scrumTasks.unshift(task);
+  } else {
+    const prevStatus = task.status;
+    task.title = session.headline || task.title;
+    task.description = typeof session.caption === 'string' ? session.caption : task.description;
+    task.previewUrl = session.variants?.stories?.url || session.variants?.feed?.url || session.videoUrl || session.outputUrl || task.previewUrl || '';
+    task.sessionStatus = decisionStatus;
+    task.status = mappedStatus;
+    task.color = mappedColor;
+    task.updatedAt = now;
+    appendScrumHistory(task, 'synced_from_content', {
+      fromStatus: prevStatus,
+      toStatus: mappedStatus,
+      sessionStatus: decisionStatus
+    });
+  }
+  return task;
 }
 
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
@@ -324,7 +397,7 @@ app.post('/api/analytics/refresh', async (_, res) => {
       };
     }
   }
-  pushActivity('Analiza', `Odświeżono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
+  pushActivity('Analiza', `OdÅwieÅ¼ono metryki Meta (${updated} z API, ${published.length} opublikowanych)`);
   await refreshContentAnalytics();
   broadcast();
   res.json({ ok: true, updated, totalPublished: published.length, sessions: db.sessions });
@@ -342,7 +415,7 @@ app.post('/api/integrations/:provider/connect', (req, res) => {
   }
   integrationSecrets[provider] = apiKey;
   db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `Połączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
+  pushActivity('Marketing', `PoÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'} (${accountId})`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -352,7 +425,7 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
   if (!['googleAds', 'meta'].includes(provider)) return res.status(400).json({ error: 'Nieznany dostawca' });
   integrationSecrets[provider] = '';
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
-  pushActivity('Marketing', `Rozłączono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
+  pushActivity('Marketing', `RozÅÄczono ${provider === 'googleAds' ? 'Google Ads' : 'Meta'}`);
   broadcast();
   res.json(db.integrations[provider]);
 });
@@ -361,7 +434,7 @@ app.post('/api/tts', async (req, res) => {
   try {
     const file = `tts-${Date.now()}.wav`;
     const full = path.join(dirs.outputsDir, file);
-    await synthesizeSpeech(req.body?.text || 'Podgląd lektora', full, req.body?.voice || 'pl_female');
+    await synthesizeSpeech(req.body?.text || 'PodglÄd lektora', full, req.body?.voice || 'pl_female');
     res.json({ url: `/outputs/${file}` });
   } catch (e) {
     pushError('TTS', e.message, e.stack || '');
@@ -420,7 +493,7 @@ app.post(
     };
 
     db.sessions.unshift(session);
-    pushActivity('Tworzenie treści', `Uruchomiono wideo «${session.headline}»`);
+    pushActivity('Tworzenie treÅci', `Uruchomiono wideo Â«${session.headline}Â»`);
     broadcast();
     res.json(session);
 
@@ -440,7 +513,7 @@ app.post(
 
 app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res) => {
   const files = req.files || [];
-  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjęcia' });
+  if (!files.length) return res.status(400).json({ error: 'Dodaj zdjÄcia' });
   const photos = files.map((f) => ({ fileName: f.filename, url: `/uploads/${f.filename}` }));
   const musicOptions = getMusicOptions();
   const musicEnabled = req.body.musicEnabled !== 'false';
@@ -456,8 +529,8 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     id: uuidv4(),
     departmentId: 'content',
     mode: 'slideshow',
-    title: req.body.title || 'Pokaz slajdów',
-    headline: req.body.title || 'Pokaz slajdów',
+    title: req.body.title || 'Pokaz slajdÃ³w',
+    headline: req.body.title || 'Pokaz slajdÃ³w',
     caption: req.body.caption || '',
     keywords: req.body.keywords || '',
     suggestedTags,
@@ -484,7 +557,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
   };
 
   db.sessions.unshift(session);
-  pushActivity('Tworzenie treści', `Uruchomiono pokaz slajdów «${session.headline}»`);
+  pushActivity('Tworzenie treÅci', `Uruchomiono pokaz slajdÃ³w Â«${session.headline}Â»`);
   broadcast();
   res.json(session);
 
@@ -514,7 +587,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   const session = db.sessions.find((s) => s.id === req.params.id);
   if (!session) return res.status(404).json({ error: 'Nie znaleziono' });
   if (activeSessionLocks.has(session.id)) {
-    return res.status(409).json({ error: 'Sesja jest właśnie przetwarzana' });
+    return res.status(409).json({ error: 'Sesja jest wÅaÅnie przetwarzana' });
   }
 
   const {
@@ -546,7 +619,9 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (decision === 'rework') {
     session.status = 'rework';
     session.approvedForPublish = false;
-    pushActivity('Akceptacje', `Sesja «${session.headline}» odesłana do poprawy`);
+    upsertContentApprovalScrumTask(session, 'rework');
+    pushActivity('Akceptacje', `Sesja Â«${session.headline}Â» odesÅana do poprawy`);
+    schedulePersist();
     broadcast();
     return res.json(session);
   }
@@ -556,7 +631,9 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   if (decision === 'approve') {
     session.status = 'compiling';
     session.approvedForPublish = true;
-    pushActivity('Akceptacje', `Zatwierdzono «${session.headline}» (do publikacji w Marketingu)`);
+    upsertContentApprovalScrumTask(session, 'pending_approval');
+    pushActivity('Akceptacje', `Zatwierdzono Â«${session.headline}Â» (do publikacji w Marketingu)`);
+    schedulePersist();
     broadcast();
     res.json(session);
 
@@ -569,6 +646,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
         if (slideW) mergeWorkerOutput(session, await runWorker(slideW, { ...session, stage: 'compile' }));
       }
       session.status = 'approved_unpublished';
+      upsertContentApprovalScrumTask(session, 'approved_unpublished');
     } catch {
       session.status = 'rework';
       session.approvedForPublish = false;
@@ -581,7 +659,7 @@ app.post('/api/sessions/:id/decision', async (req, res) => {
   }
 
   session.status = 'compiling';
-  pushActivity('Marketing', `Publikacja «${session.headline}»`);
+  pushActivity('Marketing', `Publikacja Â«${session.headline}Â»`);
   broadcast();
   res.json(session);
 
@@ -614,11 +692,135 @@ app.post('/api/tasks/custom', async (req, res) => {
   await runWorker(worker, { title: req.body?.title || 'Zadanie', note: req.body?.note || '' }).catch(() => {});
 });
 
+app.get('/api/scrum-tasks', (_, res) => {
+  res.json({ tasks: db.scrumTasks || [] });
+});
+
+app.post('/api/scrum-tasks', (req, res) => {
+  const title = String(req.body?.title || '').trim();
+  if (!title) return res.status(400).json({ error: 'Nazwa zadania jest wymagana' });
+  const incomingId = String(req.body?.id || '').trim();
+  if (incomingId && (db.scrumTasks || []).some((t) => t.id === incomingId)) {
+    return res.status(409).json({ error: 'Zadanie o takim ID juÅ¼ istnieje' });
+  }
+  const now = new Date().toISOString();
+  const task = {
+    id: incomingId || `task_${uuidv4().slice(0, 8)}`,
+    kind: req.body?.kind === 'content_approval' ? 'content_approval' : 'manual',
+    sessionId: req.body?.sessionId || null,
+    title,
+    description: String(req.body?.description || '').trim(),
+    color: normalizeScrumColor(req.body?.color),
+    status: normalizeScrumStatus(req.body?.status),
+    createdAt: now,
+    updatedAt: now,
+    history: []
+  };
+  appendScrumHistory(task, 'created', { status: task.status, color: task.color });
+  db.scrumTasks.unshift(task);
+  schedulePersist();
+  broadcast();
+  res.status(201).json(task);
+});
+
+app.put('/api/scrum-tasks', (req, res) => {
+  const incoming = req.body?.tasks;
+  if (!Array.isArray(incoming)) {
+    return res.status(400).json({ error: 'Oczekiwano tablicy tasks' });
+  }
+  const prevById = new Map((db.scrumTasks || []).map((t) => [t.id, t]));
+  const seenIds = new Set();
+  const now = new Date().toISOString();
+
+  const normalized = incoming.map((raw) => {
+    const baseId = String(raw?.id || '').trim() || `task_${uuidv4().slice(0, 8)}`;
+    const id = seenIds.has(baseId) ? `${baseId}_${uuidv4().slice(0, 4)}` : baseId;
+    seenIds.add(id);
+
+    const prev = prevById.get(id);
+    const title = String(raw?.title ?? prev?.title ?? '').trim() || 'Zadanie';
+    const description = String(raw?.description ?? prev?.description ?? '').trim();
+    const color = normalizeScrumColor(raw?.color ?? prev?.color);
+    const status = normalizeScrumStatus(raw?.status ?? prev?.status);
+    const kind = raw?.kind || prev?.kind || 'manual';
+    const sessionId = raw?.sessionId ?? prev?.sessionId ?? null;
+    const previewUrl = raw?.previewUrl ?? prev?.previewUrl ?? '';
+    const history = Array.isArray(prev?.history) ? [...prev.history] : [];
+
+    const task = {
+      ...(prev || {}),
+      id,
+      kind,
+      sessionId,
+      previewUrl,
+      title,
+      description,
+      color,
+      status,
+      createdAt: prev?.createdAt || raw?.createdAt || now,
+      updatedAt: now,
+      history
+    };
+
+    if (!prev) {
+      appendScrumHistory(task, 'created', { status, color });
+    } else if (prev.status !== status || prev.color !== color || prev.title !== title || prev.description !== description) {
+      appendScrumHistory(task, 'updated', {
+        fromStatus: prev.status,
+        toStatus: status,
+        fromColor: prev.color,
+        toColor: color
+      });
+    }
+    return task;
+  });
+
+  db.scrumTasks = normalized;
+  schedulePersist();
+  broadcast();
+  res.json({ tasks: db.scrumTasks });
+});
+
+app.patch('/api/scrum-tasks/:id', (req, res) => {
+  const task = (db.scrumTasks || []).find((t) => t.id === req.params.id);
+  if (!task) return res.status(404).json({ error: 'Nie znaleziono zadania' });
+
+  const prevStatus = task.status;
+  const prevColor = task.color;
+  if (typeof req.body?.title === 'string') {
+    const t = req.body.title.trim();
+    if (!t) return res.status(400).json({ error: 'Nazwa zadania nie moÅ¼e byÄ pusta' });
+    task.title = t;
+  }
+  if (typeof req.body?.description === 'string') task.description = req.body.description.trim();
+  if (req.body?.color !== undefined) task.color = normalizeScrumColor(req.body.color);
+  if (req.body?.status !== undefined) task.status = normalizeScrumStatus(req.body.status);
+  task.updatedAt = new Date().toISOString();
+  appendScrumHistory(task, 'patched', {
+    fromStatus: prevStatus,
+    toStatus: task.status,
+    fromColor: prevColor,
+    toColor: task.color
+  });
+  schedulePersist();
+  broadcast();
+  res.json(task);
+});
+
+app.delete('/api/scrum-tasks/:id', (req, res) => {
+  const idx = (db.scrumTasks || []).findIndex((t) => t.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: 'Nie znaleziono zadania' });
+  const [removed] = db.scrumTasks.splice(idx, 1);
+  schedulePersist();
+  broadcast();
+  res.json({ ok: true, deletedId: removed.id });
+});
+
 app.use((err, _, res, next) => {
   if (!err) return next();
   pushError('Upload/Server', err.message, err.stack || '');
   broadcast();
-  res.status(400).json({ error: err.message || 'Błąd żądania' });
+  res.status(400).json({ error: err.message || 'BÅÄd Å¼Ädania' });
 });
 
 wss.on('connection', (ws) => ws.send(JSON.stringify({ type: 'state', data: { ...db, musicOptions: getMusicOptions() } })));
