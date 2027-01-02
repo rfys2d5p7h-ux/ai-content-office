@@ -1,6 +1,7 @@
 const express = require('express');
 const http = require('http');
 const https = require('https');
+const crypto = require('crypto');
 const WebSocket = require('ws');
 const multer = require('multer');
 const path = require('path');
@@ -79,6 +80,8 @@ const DEFAULT_DB = {
   },
   settings: {
     defaultVoice: { voiceId: 'pl_female', provider: 'edge_tts', stability: 0.65, similarityBoost: 0.8, speed: 1.0 },
+    defaultVoicePreset: 'pl_female',
+    voiceSampleText: 'Dzień dobry! Sprawdź naszą nową ofertę promocyjną.',
     integrations: {
       metaConnected: false,
       instagramConnected: false,
@@ -88,6 +91,7 @@ const DEFAULT_DB = {
       openaiConnected: false,
       openaiModel: 'gpt-4o-mini',
       elevenlabsConnected: false,
+      elevenLabsConnected: false,
       webhookUrl: ''
     },
     accounting: { companyName: '', nip: '', currency: 'PLN', vatRate: 23, autoFlagInvoices: true }
@@ -101,7 +105,81 @@ const DEFAULT_DB = {
   departmentReports: { content: null, marketing: null, analytics: null, accounting: null }
 };
 
-const integrationSecrets = { googleAds: '', meta: '' };
+const secretsFilePath = path.join(dirs.root, 'secrets.enc.json');
+
+function getSecretsCipherKey() {
+  const seed = process.env.SECRETS_KEY || `${dirs.root}:studiopro-secrets-v1`;
+  return crypto.createHash('sha256').update(seed).digest();
+}
+
+function loadSecrets() {
+  const empty = {
+    googleAds: '',
+    meta: '',
+    instagramToken: '',
+    facebookToken: '',
+    openaiApiKey: '',
+    elevenLabsApiKey: ''
+  };
+  try {
+    if (!fs.existsSync(secretsFilePath)) return empty;
+    const raw = JSON.parse(fs.readFileSync(secretsFilePath, 'utf8'));
+    if (!raw?.iv || !raw?.tag || !raw?.data) return empty;
+    const decipher = crypto.createDecipheriv(
+      'aes-256-gcm',
+      getSecretsCipherKey(),
+      Buffer.from(raw.iv, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(raw.tag, 'base64'));
+    const dec = Buffer.concat([
+      decipher.update(Buffer.from(raw.data, 'base64')),
+      decipher.final()
+    ]);
+    return { ...empty, ...JSON.parse(dec.toString('utf8')) };
+  } catch {
+    return empty;
+  }
+}
+
+function saveSecrets(secretsObj) {
+  try {
+    const iv = crypto.randomBytes(12);
+    const cipher = crypto.createCipheriv('aes-256-gcm', getSecretsCipherKey(), iv);
+    const plaintext = Buffer.from(JSON.stringify(secretsObj), 'utf8');
+    const enc = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const tmp = `${secretsFilePath}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({
+      iv: iv.toString('base64'),
+      tag: tag.toString('base64'),
+      data: enc.toString('base64')
+    }), 'utf8');
+    fs.renameSync(tmp, secretsFilePath);
+  } catch (e) {
+    console.error('Secrets write error:', e.message);
+  }
+}
+
+const integrationSecrets = loadSecrets();
+if (!integrationSecrets.meta && process.env.META_ACCESS_TOKEN) {
+  integrationSecrets.meta = String(process.env.META_ACCESS_TOKEN).trim();
+}
+if (!integrationSecrets.openaiApiKey && process.env.OPENAI_API_KEY) {
+  integrationSecrets.openaiApiKey = String(process.env.OPENAI_API_KEY).trim();
+}
+if (!integrationSecrets.elevenLabsApiKey && process.env.ELEVENLABS_API_KEY) {
+  integrationSecrets.elevenLabsApiKey = String(process.env.ELEVENLABS_API_KEY).trim();
+}
+
+function syncRuntimeEnvSecrets() {
+  if (integrationSecrets.openaiApiKey) process.env.OPENAI_API_KEY = integrationSecrets.openaiApiKey;
+  if (integrationSecrets.elevenLabsApiKey) process.env.ELEVENLABS_API_KEY = integrationSecrets.elevenLabsApiKey;
+  const metaToken = integrationSecrets.meta || integrationSecrets.facebookToken || integrationSecrets.instagramToken;
+  if (metaToken) process.env.META_ACCESS_TOKEN = metaToken;
+}
+
+syncRuntimeEnvSecrets();
+
 const activeSessionLocks = new Set();
 
 function loadDb() {
@@ -122,16 +200,30 @@ function loadDb() {
       ...(parsed.integrations && typeof parsed.integrations === 'object' ? parsed.integrations : {})
     };
     for (const key of ['googleAds', 'meta']) {
-      if (!integrationSecrets[key] && parsed.integrations[key]?.connected) {
-        parsed.integrations[key].connected = false;
-      }
+      const hasSecret = Boolean(integrationSecrets[key]);
+      parsed.integrations[key] = {
+        ...(parsed.integrations[key] || {}),
+        connected: hasSecret && Boolean(parsed.integrations[key]?.connected || hasSecret)
+      };
     }
+
+    const hasIg = Boolean(integrationSecrets.instagramToken || integrationSecrets.meta);
+    const hasFb = Boolean(integrationSecrets.facebookToken || integrationSecrets.meta);
+    const hasOpenAi = Boolean(integrationSecrets.openaiApiKey);
+    const hasEleven = Boolean(integrationSecrets.elevenLabsApiKey);
+
     parsed.settings = {
       ...structuredClone(DEFAULT_DB.settings),
       ...(parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {}),
       integrations: {
         ...structuredClone(DEFAULT_DB.settings.integrations),
-        ...(parsed.settings?.integrations && typeof parsed.settings.integrations === 'object' ? parsed.settings.integrations : {})
+        ...(parsed.settings?.integrations && typeof parsed.settings.integrations === 'object' ? parsed.settings.integrations : {}),
+        instagramConnected: hasIg,
+        facebookConnected: hasFb,
+        metaConnected: hasIg && hasFb,
+        openaiConnected: hasOpenAi,
+        elevenlabsConnected: hasEleven,
+        elevenLabsConnected: hasEleven
       }
     };
     parsed.activityLogs = Array.isArray(parsed.activityLogs) ? parsed.activityLogs : [];
@@ -521,35 +613,129 @@ function parseOcrInvoicePayload(body = {}, file = null) {
   };
 }
 
+function applySettingsPatch(patch = {}) {
+  const integPatch = patch.integrations && typeof patch.integrations === 'object' ? patch.integrations : patch;
+  let secretsChanged = false;
+
+  if (typeof integPatch.instagramToken === 'string') {
+    integrationSecrets.instagramToken = integPatch.instagramToken.trim();
+    secretsChanged = true;
+  }
+  if (typeof integPatch.facebookToken === 'string') {
+    integrationSecrets.facebookToken = integPatch.facebookToken.trim();
+    secretsChanged = true;
+  }
+  if (typeof integPatch.openaiApiKey === 'string') {
+    integrationSecrets.openaiApiKey = integPatch.openaiApiKey.trim();
+    secretsChanged = true;
+  }
+  if (typeof integPatch.elevenLabsApiKey === 'string') {
+    integrationSecrets.elevenLabsApiKey = integPatch.elevenLabsApiKey.trim();
+    secretsChanged = true;
+  }
+  if (integPatch.instagramToken || integPatch.facebookToken) {
+    integrationSecrets.meta = integPatch.facebookToken?.trim() || integPatch.instagramToken?.trim() || integrationSecrets.meta;
+    secretsChanged = true;
+  }
+
+  if (secretsChanged) {
+    saveSecrets(integrationSecrets);
+    syncRuntimeEnvSecrets();
+  }
+
+  const igConnected = Boolean(integrationSecrets.instagramToken || integrationSecrets.meta);
+  const fbConnected = Boolean(integrationSecrets.facebookToken || integrationSecrets.meta);
+  const metaConnected = Boolean(igConnected || fbConnected);
+  const openaiConnected = Boolean(integrationSecrets.openaiApiKey);
+  const elevenConnected = Boolean(integrationSecrets.elevenLabsApiKey);
+
+  const nextDefaultVoicePreset =
+    typeof patch.defaultVoicePreset === 'string' && patch.defaultVoicePreset.trim()
+      ? patch.defaultVoicePreset.trim()
+      : patch.defaultVoice?.voiceId || db.settings?.defaultVoicePreset || 'pl_female';
+
+  db.settings = {
+    ...(db.settings || {}),
+    ...(patch.defaultVoice ? { defaultVoice: { ...(db.settings?.defaultVoice || {}), ...patch.defaultVoice, voiceId: nextDefaultVoicePreset } } : {}),
+    defaultVoicePreset: nextDefaultVoicePreset,
+    ...(typeof patch.voiceSampleText === 'string' ? { voiceSampleText: patch.voiceSampleText } : {}),
+    ...(patch.accounting ? { accounting: { ...(db.settings?.accounting || {}), ...patch.accounting } } : {}),
+    integrations: {
+      ...(db.settings?.integrations || {}),
+      ...(patch.integrations && typeof patch.integrations === 'object' ? patch.integrations : {}),
+      metaConnected,
+      instagramConnected: igConnected,
+      facebookConnected: fbConnected,
+      openaiConnected,
+      elevenlabsConnected: elevenConnected,
+      elevenLabsConnected: elevenConnected
+    }
+  };
+
+  db.integrations.meta = {
+    ...(db.integrations.meta || {}),
+    connected: metaConnected,
+    accountId: integPatch.metaAccountId || db.integrations.meta?.accountId || '',
+    updatedAt: new Date().toISOString()
+  };
+}
+
 app.get('/api/health', (_, res) => res.status(200).json({ ok: true }));
 app.get('/api/state', (_, res) => res.json({ ...db, musicOptions: getMusicOptions() }));
 app.get('/api/voices', (_, res) => res.json(VOICE_PRESETS));
 
-app.patch('/api/settings', (req, res) => {
-  const patch = req.body || {};
-  db.settings = {
-    ...(db.settings || {}),
-    ...(patch.defaultVoice ? { defaultVoice: patch.defaultVoice } : {}),
-    ...(patch.accounting ? { accounting: patch.accounting } : {}),
-    ...(patch.integrations
-      ? { integrations: { ...(db.settings?.integrations || {}), ...patch.integrations } }
-      : {})
-  };
+app.get('/api/voices/preview', async (req, res) => {
+  try {
+    const preset = String(req.query?.preset || db.settings?.defaultVoicePreset || 'pl_female')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 64) || 'pl_female';
+    const text = String(req.query?.text || 'Cześć! To próbka głosu lektora w StudioPro.')
+      .trim()
+      .slice(0, 300);
 
-  if (patch.integrations) {
-    const metaConnected = Boolean(
-      patch.integrations.metaConnected ??
-      (patch.integrations.instagramConnected && patch.integrations.facebookConnected)
-    );
-    db.integrations.meta = {
-      ...(db.integrations.meta || {}),
-      connected: metaConnected,
-      accountId: patch.integrations.metaAccountId || db.integrations.meta?.accountId || '',
-      updatedAt: new Date().toISOString()
-    };
+    if (!text) return res.status(400).json({ error: 'Brak tekstu próbki' });
+
+    const hash = crypto.createHash('sha1').update(`${preset}:${text}`).digest('hex').slice(0, 16);
+    const file = `preview-${preset}-${hash}.wav`;
+    const full = path.join(dirs.outputsDir, file);
+
+    if (!fs.existsSync(full) || fs.statSync(full).size <= 200) {
+      await synthesizeSpeech(text, full, preset);
+    }
+
+    if (!fs.existsSync(full) || fs.statSync(full).size <= 200) {
+      return res.status(502).json({ error: 'Nie udało się wygenerować próbki audio' });
+    }
+
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'no-store');
+    fs.createReadStream(full).pipe(res);
+  } catch (e) {
+    pushError('TTS preview', e.message, e.stack || '');
+    broadcast();
+    res.status(500).json({ error: e.message });
   }
+});
 
+app.patch('/api/settings', (req, res) => {
+  applySettingsPatch(req.body || {});
   pushActivity('Ustawienia', 'Zaktualizowano konfigurację systemu');
+  schedulePersist();
+  broadcast();
+  res.json({ ok: true, settings: db.settings, integrations: db.integrations });
+});
+
+app.post('/api/settings', (req, res) => {
+  applySettingsPatch(req.body || {});
+  pushActivity('Ustawienia', 'Zaktualizowano konfigurację systemu');
+  schedulePersist();
+  broadcast();
+  res.json({ ok: true, settings: db.settings, integrations: db.integrations });
+});
+
+app.post('/api/settings/integrations', (req, res) => {
+  applySettingsPatch({ integrations: req.body || {} });
+  pushActivity('Ustawienia', 'Zapisano klucze integracji');
   schedulePersist();
   broadcast();
   res.json({ ok: true, settings: db.settings, integrations: db.integrations });
@@ -575,7 +761,7 @@ app.get('/api/keywords/suggest', async (req, res) => {
 
 app.post('/api/analytics/refresh', async (_, res) => {
   const meta = db.integrations.meta || {};
-  const token = integrationSecrets.meta || process.env.META_ACCESS_TOKEN || '';
+  const token = integrationSecrets.meta || integrationSecrets.facebookToken || process.env.META_ACCESS_TOKEN || '';
   const published = db.sessions.filter((s) => s.status === 'published' || s.publishedAt);
   let updated = 0;
 
@@ -619,6 +805,13 @@ app.post('/api/integrations/:provider/connect', (req, res) => {
     return res.status(400).json({ error: 'Podaj ID konta i klucz API' });
   }
   integrationSecrets[provider] = apiKey;
+  if (provider === 'meta') {
+    integrationSecrets.instagramToken = integrationSecrets.instagramToken || apiKey;
+    integrationSecrets.facebookToken = integrationSecrets.facebookToken || apiKey;
+  }
+  saveSecrets(integrationSecrets);
+  syncRuntimeEnvSecrets();
+
   db.integrations[provider] = { connected: true, accountId, updatedAt: new Date().toISOString() };
   if (provider === 'meta') {
     db.settings.integrations = {
@@ -638,6 +831,13 @@ app.post('/api/integrations/:provider/disconnect', (req, res) => {
   const { provider } = req.params;
   if (!['googleAds', 'meta'].includes(provider)) return res.status(400).json({ error: 'Nieznany dostawca' });
   integrationSecrets[provider] = '';
+  if (provider === 'meta') {
+    integrationSecrets.instagramToken = '';
+    integrationSecrets.facebookToken = '';
+  }
+  saveSecrets(integrationSecrets);
+  syncRuntimeEnvSecrets();
+
   db.integrations[provider] = { connected: false, accountId: '', updatedAt: new Date().toISOString() };
   if (provider === 'meta') {
     db.settings.integrations = {
@@ -708,7 +908,7 @@ app.post(
       variants: { shortsUrl: videoUrl, reelsUrl: videoUrl },
       subtitles: req.body.subtitles === 'true',
       voiceover: req.body.voiceover === 'true',
-      voicePreset: req.body.voicePreset || 'pl_female',
+      voicePreset: req.body.voicePreset || db.settings?.defaultVoicePreset || 'pl_female',
       metrics: { views: 0, likes: 0 },
       status: 'processing',
       readyForMarketing: false,
@@ -769,7 +969,7 @@ app.post('/api/sessions/slideshow', upload.array('photos', 12), async (req, res)
     durationSec: Number(req.body.durationSec) || 12,
     slidesCount: photos.length,
     voiceover: req.body.voiceover === 'true',
-    voicePreset: req.body.voicePreset || 'pl_female',
+    voicePreset: req.body.voicePreset || db.settings?.defaultVoicePreset || 'pl_female',
     transition: req.body.transition || 'fade',
     photos,
     musicOptions,
@@ -946,10 +1146,15 @@ app.post('/api/marketing/schedule', (req, res) => {
 
   const metaInteg = db.integrations?.meta || {};
   const settingsInteg = db.settings?.integrations || {};
-  const hasMetaSecret = Boolean(integrationSecrets.meta || process.env.META_ACCESS_TOKEN);
+  const hasMetaSecret = Boolean(
+    integrationSecrets.meta ||
+    integrationSecrets.instagramToken ||
+    integrationSecrets.facebookToken ||
+    process.env.META_ACCESS_TOKEN
+  );
 
-  const igOk = Boolean(settingsInteg.instagramConnected ?? (metaInteg.connected && hasMetaSecret));
-  const fbOk = Boolean(settingsInteg.facebookConnected ?? (metaInteg.connected && hasMetaSecret));
+  const igOk = Boolean((settingsInteg.instagramConnected ?? metaInteg.connected) && hasMetaSecret);
+  const fbOk = Boolean((settingsInteg.facebookConnected ?? metaInteg.connected) && hasMetaSecret);
 
   const missing = [];
   if (channels.includes('instagram') && !igOk) missing.push('Instagram API');
