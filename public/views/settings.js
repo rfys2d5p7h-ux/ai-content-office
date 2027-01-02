@@ -7,28 +7,62 @@ function maskKey(val) {
   return `${s.slice(0, 4)}••••${s.slice(-4)}`;
 }
 
-function playVoiceSample(presetKey, sampleText, audioEl) {
+function playVoiceSample(presetKey, sampleText, audioEl, statusEl) {
   const text = String(sampleText || 'Cześć! To próbka głosu lektora w StudioPro.').trim();
-  if (audioEl) {
-    audioEl.src = `/api/voices/preview?preset=${encodeURIComponent(presetKey)}&text=${encodeURIComponent(text)}`;
-    audioEl.classList.remove('hidden');
-    audioEl.play().catch(() => {
-      if ('speechSynthesis' in window) {
+  const setStatus = (msg) => {
+    if (statusEl) {
+      statusEl.textContent = msg;
+      statusEl.classList.remove('hidden');
+    }
+  };
+
+  const fallbackSpeech = (reason) => {
+    if ('speechSynthesis' in window) {
+      try {
         window.speechSynthesis.cancel();
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = 'pl-PL';
         utter.rate = presetKey.includes('fast') ? 1.12 : 1.0;
+        utter.onend = () => setStatus('Odtworzono próbkę (przeglądarka).');
+        utter.onerror = () => setStatus('Brak dostępnego syntezatora głosu w przeglądarce.');
         window.speechSynthesis.speak(utter);
+        setStatus(reason ? `${reason} — użyto głosu przeglądarki.` : 'Odtwarzanie (przeglądarka)...');
+        return;
+      } catch {
+        // ignore
       }
-    });
+    }
+    setStatus('Błąd: brak /api/voices/preview i brak wsparcia speechSynthesis.');
+  };
+
+  if (!audioEl) {
+    fallbackSpeech('');
     return;
   }
-  if ('speechSynthesis' in window) {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'pl-PL';
-    window.speechSynthesis.speak(utter);
-  }
+
+  const url = `/api/voices/preview?preset=${encodeURIComponent(presetKey)}&text=${encodeURIComponent(text)}`;
+  audioEl.onerror = null;
+
+  fetch(url)
+    .then(async (res) => {
+      const ct = res.headers.get('content-type') || '';
+      if (!res.ok || !ct.includes('audio')) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      const blob = await res.blob();
+      if (!blob.size) throw new Error('Empty audio');
+      const blobUrl = URL.createObjectURL(blob);
+      audioEl.src = blobUrl;
+      audioEl.classList.remove('hidden');
+      audioEl.onended = () => URL.revokeObjectURL(blobUrl);
+      await audioEl.play();
+      setStatus('Odtwarzanie próbki z serwera...');
+    })
+    .catch(() => {
+      audioEl.removeAttribute('src');
+      audioEl.classList.add('hidden');
+      fallbackSpeech('Brak audio z API');
+    });
 }
 
 export function renderSettingsView(container, state, api, store, voices, handlers) {
@@ -88,7 +122,8 @@ export function renderSettingsView(container, state, api, store, voices, handler
           <button type="button" class="btn btn-sm" data-preview-voice>Odsłuchaj głos przed zapisem</button>
           <button type="submit" class="btn btn-primary btn-sm">Zapisz głos domyślny</button>
         </div>
-        <audio data-voice-audio controls class="hidden" style="width:100%;margin-top:8px;"></audio>
+        <div class="muted small-meta hidden" data-voice-status style="margin-top:6px;"></div>
+        <audio data-voice-audio controls class="hidden" style="width:100%;margin-top:6px;"></audio>
       </form>
     </section>
 
@@ -152,11 +187,12 @@ export function renderSettingsView(container, state, api, store, voices, handler
 
   const voiceForm = container.querySelector('[data-voice-settings-form]');
   const audioEl = container.querySelector('[data-voice-audio]');
+  const statusEl = container.querySelector('[data-voice-status]');
 
   container.querySelector('[data-preview-voice]')?.addEventListener('click', () => {
     const preset = String(voiceForm?.querySelector('[name="defaultVoicePreset"]')?.value || 'pl_female');
     const txt = String(voiceForm?.querySelector('[name="voiceSampleText"]')?.value || '');
-    playVoiceSample(preset, txt, audioEl);
+    playVoiceSample(preset, txt, audioEl, statusEl);
   });
 
   voiceForm?.addEventListener('submit', async (e) => {
