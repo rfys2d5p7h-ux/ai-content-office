@@ -1,9 +1,9 @@
 import { escapeHtml } from '../core/ui-core.js';
 
 const SCRUM_COLS = [
-  { id: 'todo', label: 'Do zrobienia' },
+  { id: 'todo', label: 'Nowe' },
   { id: 'in_progress', label: 'W toku' },
-  { id: 'review', label: 'Weryfikacja' },
+  { id: 'review', label: 'Akceptacja' },
   { id: 'done', label: 'Gotowe' }
 ];
 
@@ -19,6 +19,100 @@ function getColorClass(color) {
   return 'scrum-card-green';
 }
 
+function openTaskModal(task, onSave, onDelete) {
+  const modal = document.querySelector('[data-modal]');
+  const box = document.querySelector('[data-modal-box]');
+  if (!modal || !box) return;
+
+  const isNew = !task?.id;
+  const history = Array.isArray(task?.history) ? task.history : [];
+
+  box.innerHTML = `
+    <div class="card-head">
+      <h3 style="margin:0;">${isNew ? 'Nowe zadanie Scrum' : 'Szczegóły zadania'}</h3>
+      <button type="button" class="btn btn-ghost btn-sm" data-close-modal>×</button>
+    </div>
+    <form data-task-form class="card" style="background:var(--surface-2);margin-top:10px;">
+      <div>
+        <label class="field-label">Nazwa zadania</label>
+        <input type="text" name="title" class="input" required value="${escapeHtml(task?.title || '')}" placeholder="Np. Przygotować reels na piątek" />
+      </div>
+      <div>
+        <label class="field-label">Opis</label>
+        <textarea name="description" class="input" rows="3" placeholder="Kontekst, wymagania, linki...">${escapeHtml(task?.description || '')}</textarea>
+      </div>
+      <div class="form-row-2">
+        <div>
+          <label class="field-label">Kolor</label>
+          <select name="color" class="input">
+            <option value="green" ${(task?.color || 'green') === 'green' ? 'selected' : ''}>🟢 Zielony</option>
+            <option value="yellow" ${task?.color === 'yellow' ? 'selected' : ''}>🟡 Żółty</option>
+            <option value="red" ${task?.color === 'red' ? 'selected' : ''}>🔴 Czerwony</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label">Status</label>
+          <select name="status" class="input">
+            <option value="todo" ${(task?.status || 'todo') === 'todo' ? 'selected' : ''}>Nowe</option>
+            <option value="in_progress" ${task?.status === 'in_progress' ? 'selected' : ''}>W toku</option>
+            <option value="review" ${task?.status === 'review' ? 'selected' : ''}>Akceptacja</option>
+            <option value="done" ${task?.status === 'done' ? 'selected' : ''}>Gotowe</option>
+          </select>
+        </div>
+      </div>
+      ${task?.kind === 'content_approval' ? `
+        <div class="scrum-note">
+          <div><strong>Powiązany materiał Content:</strong> ${escapeHtml(task.sessionId || '')}</div>
+          ${task.previewUrl ? `<div class="small-meta"><a href="${escapeHtml(task.previewUrl)}" target="_blank" rel="noopener">Podgląd wideo</a></div>` : ''}
+        </div>
+      ` : ''}
+      <div class="btn-row">
+        <button type="submit" class="btn btn-primary btn-sm">${isNew ? 'Utwórz' : 'Zapisz zmiany'}</button>
+        ${!isNew ? '<button type="button" class="btn btn-ghost btn-sm" data-modal-delete>Usuń</button>' : ''}
+      </div>
+    </form>
+    ${history.length ? `
+      <div class="card" style="background:var(--surface-2);margin-top:10px;">
+        <strong>Historia zmian</strong>
+        <div class="log-list">
+          ${history.slice(0, 10).map((h) => `
+            <div class="scrum-note">
+              <span>${escapeHtml(h.action || 'zmiana')}</span>
+              <span class="muted small-meta">${escapeHtml((h.at || '').slice(0, 16).replace('T', ' '))}</span>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    ` : ''}
+  `;
+
+  modal.classList.remove('hidden');
+  const close = () => modal.classList.add('hidden');
+  box.querySelector('[data-close-modal]')?.addEventListener('click', close);
+
+  box.querySelector('[data-task-form]')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await onSave({
+      id: task?.id,
+      kind: task?.kind || 'manual',
+      sessionId: task?.sessionId || null,
+      title: String(fd.get('title') || '').trim(),
+      description: String(fd.get('description') || '').trim(),
+      color: String(fd.get('color') || 'green'),
+      status: String(fd.get('status') || 'todo')
+    });
+    close();
+  });
+
+  box.querySelector('[data-modal-delete]')?.addEventListener('click', async () => {
+    if (!task?.id) return;
+    if (!window.confirm('Na pewno usunąć to zadanie?')) return;
+    await onDelete(task.id);
+    close();
+  });
+}
+
 export function renderTasksView(container, state, api, handlers, mode = 'tasks') {
   if (mode === 'workers') {
     const workers = Array.isArray(state.db?.workers) ? state.db.workers : [];
@@ -31,7 +125,7 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
             <h2 style="margin:0;">Workery i kolejki</h2>
             <div class="muted small-meta">Aktywne procesy przetwarzania wideo, TTS i publikacji.</div>
           </div>
-          <button type="button" class="btn btn-sm" data-refresh-workers>OdÅwieÅ¼</button>
+          <button type="button" class="btn btn-sm" data-refresh-workers>Odśwież</button>
         </div>
         <div class="ready-list">
           ${workers.length ? workers.map((w) => `
@@ -50,14 +144,14 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
       </div>
 
       <div class="card">
-        <h3 style="margin:0;">Ostatnie bÅÄdy</h3>
+        <h3 style="margin:0;">Ostatnie błędy</h3>
         <div class="log-list">
           ${logs.length ? logs.slice(0, 15).map((l) => `
             <div class="scrum-note">
               <div style="white-space:pre-wrap;word-break:break-word;">${escapeHtml(l.message || String(l))}</div>
               <span class="muted small-meta">${escapeHtml((l.createdAt || '').slice(0, 16).replace('T', ' '))}</span>
             </div>
-          `).join('') : '<div class="muted small-meta">Brak bÅÄdÃ³w.</div>'}
+          `).join('') : '<div class="muted small-meta">Brak błędów.</div>'}
         </div>
       </div>
     `;
@@ -77,34 +171,13 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
 
   container.innerHTML = `
     <div class="card">
-      <div class="tasks-head-actions">
+      <div class="card-head">
         <div>
           <h2 style="margin:0;">Zadania Scrum</h2>
           <div class="muted small-meta">Razem: ${tasks.length}</div>
         </div>
+        <button type="button" class="btn btn-primary btn-sm" data-open-add-task>+ Dodaj</button>
       </div>
-
-      <form class="form-row-2" data-add-task-form style="margin-top:6px;">
-        <div>
-          <label class="field-label">TytuÅ zadania</label>
-          <input type="text" name="title" class="input" placeholder="Np. PrzygotowaÄ reels na piÄtek" required />
-        </div>
-        <div>
-          <label class="field-label">Priorytet / kolor</label>
-          <div style="display:flex;gap:8px;">
-            <select name="color" class="input">
-              <option value="green">Zielony (normalny)</option>
-              <option value="yellow">Å»Ã³Åty (waÅ¼ne)</option>
-              <option value="red">Czerwony (pilne)</option>
-            </select>
-            <button type="submit" class="btn btn-primary">Dodaj</button>
-          </div>
-        </div>
-        <div style="grid-column:1 / -1;">
-          <label class="field-label">Opis (opcjonalnie)</label>
-          <input type="text" name="description" class="input" placeholder="KrÃ³tki kontekst lub link" />
-        </div>
-      </form>
     </div>
 
     <div class="scrum-grid">
@@ -121,13 +194,15 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
                 <article class="scrum-mini-card ${getColorClass(t.color)}" style="flex:none;">
                   <div class="scrum-mini-head">
                     <strong class="scrum-mini-title">${escapeHtml(t.title || 'Zadanie')}</strong>
+                    <span class="badge">${t.kind === 'content_approval' ? 'Content' : 'Zadanie'}</span>
                   </div>
                   ${t.description ? `<p class="muted small-meta scrum-mini-desc">${escapeHtml(t.description)}</p>` : ''}
                   <div class="scrum-mini-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-edit-task="${escapeHtml(t.id)}">Edytuj</button>
                     ${col.id !== 'done'
                       ? `<button type="button" class="btn btn-sm" data-move-task="${escapeHtml(t.id)}" data-to-status="done">Gotowe</button>`
-                      : `<button type="button" class="btn btn-ghost btn-sm" data-move-task="${escapeHtml(t.id)}" data-to-status="todo">PrzywrÃ³Ä</button>`}
-                    <button type="button" class="btn btn-ghost btn-sm" data-del-task="${escapeHtml(t.id)}">Ã</button>
+                      : `<button type="button" class="btn btn-ghost btn-sm" data-move-task="${escapeHtml(t.id)}" data-to-status="todo">Nowe</button>`}
+                    <button type="button" class="btn btn-ghost btn-sm" data-del-task="${escapeHtml(t.id)}">×</button>
                   </div>
                 </article>
               `).join('') : '<div class="muted small-meta">Pusto</div>'}
@@ -141,12 +216,14 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
   const saveTasks = async (nextTasks) => {
     if (typeof api.saveScrumTasks === 'function') {
       try {
-        const updated = await api.saveScrumTasks(nextTasks);
-        if (Array.isArray(updated)) {
+        const res = await api.saveScrumTasks(nextTasks);
+        if (Array.isArray(res?.tasks)) {
           handlers.refreshState?.();
           return;
         }
-      } catch {}
+      } catch (err) {
+        handlers.notify?.(`Błąd zapisu Scrum: ${err.message || 'spróbuj ponownie'}`);
+      }
     }
     state.drafts.humanTasks = nextTasks;
     try {
@@ -157,41 +234,96 @@ export function renderTasksView(container, state, api, handlers, mode = 'tasks')
     handlers.rerender?.();
   };
 
-  container.querySelector('[data-add-task-form]')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const title = String(fd.get('title') || '').trim();
-    if (!title) return;
-    const newTask = {
-      id: `task_${Date.now()}`,
-      title,
-      description: String(fd.get('description') || '').trim(),
-      color: String(fd.get('color') || 'green'),
-      status: 'todo',
-      createdAt: new Date().toISOString()
-    };
-    const base = Array.isArray(state.db?.scrumTasks) && state.db.scrumTasks.length
-      ? state.db.scrumTasks
-      : (Array.isArray(state.drafts?.humanTasks) ? state.drafts.humanTasks : []);
-    await saveTasks([newTask, ...base]);
+  container.querySelector('[data-open-add-task]')?.addEventListener('click', () => {
+    openTaskModal(null, async (payload) => {
+      if (typeof api.createScrumTask === 'function') {
+        try {
+          await api.createScrumTask(payload);
+          handlers.notify?.('Utworzono zadanie Scrum.');
+          await handlers.refreshState?.();
+          return;
+        } catch (err) {
+          handlers.notify?.(`Błąd tworzenia zadania: ${err.message || 'spróbuj ponownie'}`);
+        }
+      }
+      const newTask = {
+        ...payload,
+        id: `task_${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        history: [{ at: new Date().toISOString(), action: 'created' }]
+      };
+      await saveTasks([newTask, ...getScrumTasks(state)]);
+    });
+  });
+
+  container.querySelectorAll('[data-edit-task]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const task = getScrumTasks(state).find((t) => t.id === btn.dataset.editTask);
+      if (!task) return;
+      openTaskModal(
+        task,
+        async (payload) => {
+          if (typeof api.patchScrumTask === 'function') {
+            try {
+              await api.patchScrumTask(task.id, payload);
+              handlers.notify?.('Zapisano zmiany zadania.');
+              await handlers.refreshState?.();
+              return;
+            } catch (err) {
+              handlers.notify?.(`Błąd edycji zadania: ${err.message || 'spróbuj ponownie'}`);
+            }
+          }
+          const next = getScrumTasks(state).map((t) => (t.id === task.id ? { ...t, ...payload } : t));
+          await saveTasks(next);
+        },
+        async (id) => {
+          if (typeof api.deleteScrumTask === 'function') {
+            try {
+              await api.deleteScrumTask(id);
+              handlers.notify?.('Usunięto zadanie.');
+              await handlers.refreshState?.();
+              return;
+            } catch (err) {
+              handlers.notify?.(`Błąd usuwania: ${err.message || 'spróbuj ponownie'}`);
+            }
+          }
+          await saveTasks(getScrumTasks(state).filter((t) => t.id !== id));
+        }
+      );
+    });
   });
 
   container.querySelectorAll('[data-move-task]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.moveTask;
       const toStatus = btn.dataset.toStatus;
-      const base = getScrumTasks(state);
-      const next = base.map((t) => (t.id === id ? { ...t, status: toStatus } : t));
+      if (typeof api.patchScrumTask === 'function') {
+        try {
+          await api.patchScrumTask(id, { status: toStatus });
+          await handlers.refreshState?.();
+          return;
+        } catch {}
+      }
+      const next = getScrumTasks(state).map((t) => (t.id === id ? { ...t, status: toStatus } : t));
       await saveTasks(next);
     });
   });
 
   container.querySelectorAll('[data-del-task]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!window.confirm('Na pewno usunąć to zadanie?')) return;
       const id = btn.dataset.delTask;
-      const base = getScrumTasks(state);
-      const next = base.filter((t) => t.id !== id);
-      await saveTasks(next);
+      if (typeof api.deleteScrumTask === 'function') {
+        try {
+          await api.deleteScrumTask(id);
+          handlers.notify?.('Usunięto zadanie.');
+          await handlers.refreshState?.();
+          return;
+        } catch (err) {
+          handlers.notify?.(`Błąd usuwania: ${err.message || 'spróbuj ponownie'}`);
+        }
+      }
+      await saveTasks(getScrumTasks(state).filter((t) => t.id !== id));
     });
   });
 }
