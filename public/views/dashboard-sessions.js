@@ -3,7 +3,7 @@ import {
   getEffectiveStatus,
   getStatusLabel,
   getStoriesUrl
-} from '../core/ui-core.js';
+} from '../app.js';
 
 let dashboardScrumTab = 'todo';
 
